@@ -10,7 +10,7 @@ import { useRouter } from "next/navigation";
 
 interface CartButtonProps {
   product: Product;
-  variant?: "default" | "outline" | "secondary";
+  variant?: "default" | "outline" ;
   size?: "sm" | "md" | "lg";
   showQuantity?: boolean;
   className?: string;
