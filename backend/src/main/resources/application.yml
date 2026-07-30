@@ -21,7 +21,7 @@ spring:
 
   sql:
     init:
-      mode: always
+      mode: never
 
   jpa:
     # Khi dùng Docker, ta nên ép Dialect luôn để tránh Hibernate mất công tìm kiếm metadata khi kết nối chưa ổn định
