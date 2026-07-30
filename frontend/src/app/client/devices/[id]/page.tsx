@@ -115,8 +115,8 @@ const ProductDetails = async ({
                 <button className="flex items-center gap-2 hover:text-primary hoverEffect">
                   <Heart size={18} />
                   <span>
-                    Yêu thích ({product.wishlistCount > 999
-                      ? `${(product.wishlistCount / 1000).toFixed(1)}k`
+                    Yêu thích ({product.wishlistCount ?? 0 > 999
+                      ? `${(product.wishlistCount ?? 0 / 1000).toFixed(1)}k`
                       : product.wishlistCount})
                   </span>
                 </button>
