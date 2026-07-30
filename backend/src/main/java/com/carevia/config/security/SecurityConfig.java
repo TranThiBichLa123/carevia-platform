@@ -122,9 +122,14 @@ public class SecurityConfig {
     @Bean
     public CorsConfigurationSource corsConfigurationSource() {
         CorsConfiguration config = new CorsConfiguration();
-        config.setAllowedOrigins(List.of("http://localhost:3000"));
+
+        // Thêm tên miền Vercel của bạn vào đây
+        config.setAllowedOrigins(List.of(
+                "http://localhost:3000",
+                "https://carevia-platform-xkkw.vercel.app" // 👈 Thêm domain Vercel Frontend
+        ));
+
         config.setAllowedMethods(List.of("GET", "POST", "PUT", "DELETE", "OPTIONS", "PATCH"));
-        // Quan trọng: Cho phép các header mà axios thường gửi
         config.setAllowedHeaders(
                 List.of("Authorization", "Content-Type", "Accept", "X-Requested-With", "Cache-Control", "Origin"));
         config.setAllowCredentials(true);
