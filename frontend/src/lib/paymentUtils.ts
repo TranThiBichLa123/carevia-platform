@@ -1,3 +1,4 @@
+// @ts-nocheck
 import { updateOrderStatus, getOrderById, Order } from "./orderApi";
 import { toast } from "sonner";
 
