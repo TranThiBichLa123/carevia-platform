@@ -15,8 +15,8 @@ export const getApiConfig = (): ApiConfig => {
     ? process.env.NEXT_PUBLIC_API_URL
     : process.env.API_ENDPOINT;
 
-  const baseUrl = (rawBaseUrl || "http://localhost:8081").replace(/\/$/, "");
-
+  // Sửa thành:
+  const baseUrl = (rawBaseUrl || "https://carevia-platform.onrender.com").replace(/\/$/, "");
   const isProduction = process.env.NODE_ENV === "production" || process.env.NEXT_PUBLIC_APP_ENV === "production";
 
   return { baseUrl, isProduction };
