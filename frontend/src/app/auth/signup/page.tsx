@@ -2,15 +2,17 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { motion } from "framer-motion";
 import { toast } from "sonner";
 import { authService } from "@/services/auth/auth.service";
 import type { RegisterRequest } from "@/services/auth/auth.types";
 
-export default function SignupPage() {
-  const router = useRouter();
+// 1. Component con chứa toàn bộ logic & giao diện signup
+function SignUpForm() {
   const searchParams = useSearchParams();
+  // ... Giữ nguyên toàn bộ code logic/JSX signup hiện tại ở đây ...
+  const router = useRouter();
   const [username, setUsername] = useState("");
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
@@ -128,9 +130,8 @@ export default function SignupPage() {
       transition: { duration: 0.3 * animationSpeed },
     },
   };
-
   return (
-    <div className="min-h-screen w-full flex items-center justify-center bg-blue-50 p-4 overflow-hidden">
+     <div className="min-h-screen w-full flex items-center justify-center bg-blue-50 p-4 overflow-hidden">
       <motion.div
         className="fixed top-[15%] left-[10%] w-64 h-64 rounded-full opacity-70"
         style={{
@@ -294,11 +295,10 @@ export default function SignupPage() {
                 <button
                   type="button"
                   onClick={() => setRole("CLIENT")}
-                  className={`rounded-lg border px-4 py-3 text-sm font-medium transition-all ${
-                    role === "CLIENT"
+                  className={`rounded-lg border px-4 py-3 text-sm font-medium transition-all ${role === "CLIENT"
                       ? "border-primary bg-primary/10 text-primary"
                       : "border-gray-200 bg-gray-50 text-gray-600"
-                  }`}
+                    }`}
                 >
                   <span className="block">Khách mua hàng</span>
                   <span className="mt-1 block text-xs font-normal opacity-80">Shopping, booking, review sản phẩm và phiên trải nghiệm</span>
@@ -306,11 +306,10 @@ export default function SignupPage() {
                 <button
                   type="button"
                   onClick={() => setRole("STAFF")}
-                  className={`rounded-lg border px-4 py-3 text-sm font-medium transition-all ${
-                    role === "STAFF"
+                  className={`rounded-lg border px-4 py-3 text-sm font-medium transition-all ${role === "STAFF"
                       ? "border-primary bg-primary/10 text-primary"
                       : "border-gray-200 bg-gray-50 text-gray-600"
-                  }`}
+                    }`}
                 >
                   <span className="block">Brand Staff / Seller</span>
                   <span className="mt-1 block text-xs font-normal opacity-80">Vận hành catalog, booking, đơn hàng và review của brand đã được duyệt</span>
@@ -560,5 +559,14 @@ export default function SignupPage() {
         }
       `}</style>
     </div>
+  );
+}
+
+
+export default function SignUpPage() {
+  return (
+    <Suspense fallback={<div className="flex justify-center p-8">Đang tải...</div>}>
+      <SignUpForm />
+    </Suspense>
   );
 }
