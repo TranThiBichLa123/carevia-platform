@@ -53,6 +53,7 @@ const createMockProduct = (
   id: overrides._id,
   name: overrides.name,
   slug: overrides.slug,
+  wishlistCount: 0,
   description: overrides.description ?? "Thiết bị chăm sóc da chính hãng với hiệu quả ổn định và dễ sử dụng tại nhà.",
   content: overrides.content ?? "Nội dung chi tiết sản phẩm đang được cập nhật để phục vụ giao diện frontend trong giai đoạn dùng mock data.",
   price: overrides.price,
