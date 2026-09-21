@@ -16,7 +16,8 @@ import {
   Menu,
   X,
   LayoutDashboard,
-  LogOut
+  LogOut,
+  MessagesSquare
 } from "lucide-react";
 import { toast } from "sonner";
 import { useIsMobile } from "@/hooks/use-mobile";
@@ -25,15 +26,54 @@ import { cn } from "@/lib/utils";
 import { useUserStore } from "@/lib/store";
 
 const staffSections = [
-  { title: "Dashboard brand", href: "/staff", icon: LayoutDashboard },
-  { title: "Hồ sơ brand", href: "/staff/brand", icon: Building2 },
-  { title: "Thiết bị & tồn kho", href: "/staff/inventory", icon: Boxes },
-  { title: "Quản lý booking", href: "/staff/bookings", icon: CalendarCheck2 },
-  { title: "Quản lý đơn hàng", href: "/staff/orders", icon: ClipboardList },
-  { title: "Phiên trải nghiệm", href: "/staff/sessions", icon: Layers3 },
-  { title: "Quản lý Voucher", href: "/staff/vouchers", icon: TicketPercent },
-  { title: "CRM & Đánh giá", href: "/staff/reviews", icon: MessageSquareMore },
-  // { title: "Thống kê brand", href: "/staff/statistics", icon: ChartColumnBig },
+  {
+    title: "Dashboard brand",
+    href: "/staff",
+    icon: LayoutDashboard,
+  },
+  {
+    title: "Hồ sơ brand",
+    href: "/staff/brand",
+    icon: Building2,
+  },
+  {
+    title: "Thiết bị & tồn kho",
+    href: "/staff/inventory",
+    icon: Boxes,
+  },
+  {
+    title: "Quản lý booking",
+    href: "/staff/bookings",
+    icon: CalendarCheck2,
+  },
+  {
+    title: "Quản lý đơn hàng",
+    href: "/staff/orders",
+    icon: ClipboardList,
+  },
+  {
+    title: "Phiên trải nghiệm",
+    href: "/staff/sessions",
+    icon: Layers3,
+  },
+  {
+    title: "Quản lý Voucher",
+    href: "/staff/vouchers",
+    icon: TicketPercent,
+  },
+
+  // CHAT CLIENT ↔ BRAND
+  {
+    title: "Tin nhắn",
+    href: "/staff/chat",
+    icon: MessagesSquare,
+  },
+
+  {
+    title: "CRM & Đánh giá",
+    href: "/staff/reviews",
+    icon: MessageSquareMore,
+  },
 ];
 
 export default function StaffLayout({ children }: { children: React.ReactNode }) {
@@ -195,29 +235,32 @@ export default function StaffLayout({ children }: { children: React.ReactNode })
         <nav className="mt-4 flex-1 space-y-1 overflow-y-auto p-2">
           {staffSections.map((item) => {
             const Icon = item.icon;
-            const isActive = pathname === item.href;
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                onClick={() => {
-                  if (isMobile) {
-                    setIsMobileSidebarOpen(false);
-                  }
-                }}
-                className={cn(
-                  "flex items-center rounded-xl px-3 py-3 text-sm font-vietnam transition-all duration-200",
-                  isMobile || isDesktopSidebarOpen ? "justify-start gap-3" : "justify-center gap-0 px-0 h-10 w-10 mx-auto",
-                  isActive
-                    ? "bg-[#173E77] text-white font-semibold ring-1 ring-inset ring-[#2E5B99]"
-                    : "text-white/80 hover:bg-[#123466] hover:text-white"
-                )}
-                title={!isDesktopSidebarOpen ? item.title : undefined} // Hiện tooltip tên menu khi thu gọn
-              >
-                <Icon className="size-4 shrink-0" />
-                {(isMobile || isDesktopSidebarOpen) && <span className="truncate">{item.title}</span>}
-              </Link>
-            );
+            const isActive =
+              item.href === "/staff"
+                ? pathname === "/staff"
+                : pathname === item.href ||
+                pathname.startsWith(`${item.href}/`); return (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    onClick={() => {
+                      if (isMobile) {
+                        setIsMobileSidebarOpen(false);
+                      }
+                    }}
+                    className={cn(
+                      "flex items-center rounded-xl px-3 py-3 text-sm font-vietnam transition-all duration-200",
+                      isMobile || isDesktopSidebarOpen ? "justify-start gap-3" : "justify-center gap-0 px-0 h-10 w-10 mx-auto",
+                      isActive
+                        ? "bg-[#173E77] text-white font-semibold ring-1 ring-inset ring-[#2E5B99]"
+                        : "text-white/80 hover:bg-[#123466] hover:text-white"
+                    )}
+                    title={!isDesktopSidebarOpen ? item.title : undefined} // Hiện tooltip tên menu khi thu gọn
+                  >
+                    <Icon className="size-4 shrink-0" />
+                    {(isMobile || isDesktopSidebarOpen) && <span className="truncate">{item.title}</span>}
+                  </Link>
+                );
           })}
         </nav>
 

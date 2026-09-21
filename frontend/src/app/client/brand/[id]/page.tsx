@@ -7,7 +7,7 @@ import Container from "@/components/common/Container";
 import ProductCard from "@/components/common/products/ProductCard";
 import { deviceApi, BrandData, DeviceData } from "@/lib/deviceApi";
 import { mapDeviceToProduct } from "@/lib/mappers";
-import { Loader2, Package, Star, TrendingUp, ChevronRight, ChevronLeft, Tag } from "lucide-react";
+import { Loader2, Package, Star, TrendingUp, ChevronRight, ChevronLeft, Tag, MessageCircle } from "lucide-react";
 import PageBreadcrumb from "@/components/common/PageBreadcrumb";
 
 const PAGE_SIZE = 12;
@@ -88,49 +88,122 @@ const BrandDetailPage = () => {
       {/* Brand Hero */}
       {brand && (
         <div className="container mx-auto mb-6">
-          <div className="bg-white border border-gray-200 overflow-hidden rounded-lg">
+          <div className="overflow-hidden rounded-lg border border-gray-200 bg-white">
             <div className="relative bg-blue-50 p-8 md:p-12">
-              <div className="flex flex-col md:flex-row items-center gap-8">
+              <div className="flex flex-col items-center gap-8 md:flex-row">
+
+                {/* =========================
+              BRAND LOGO
+          ========================== */}
                 {brand.image && (
-                  /* 1. Xóa p-4 để ảnh sát viền, thêm overflow-hidden để bo góc ảnh theo khung */
-                  <div className="w-24 h-24 md:w-32 md:h-32 bg-white rounded-xl flex items-center justify-center overflow-hidden shrink-0">
+                  <div className="h-24 w-24 shrink-0 overflow-hidden rounded-xl bg-white md:h-32 md:w-32">
                     <img
                       src={brand.image}
                       alt={brand.name}
-                      /* 2. Đổi object-contain thành object-cover để ảnh lấp đầy khung hình */
-                      className="w-full h-full object-cover"
+                      className="h-full w-full object-cover"
                     />
                   </div>
                 )}
 
-                <div className="text-center md:text-left flex-1">
-                  <h1 className="text-2xl md:text-3xl font-black text-gray-900 uppercase tracking-tight">
+                {/* =========================
+              BRAND INFORMATION
+          ========================== */}
+                <div className="flex-1 text-center md:text-left">
+                  <h1 className="text-2xl font-black uppercase tracking-tight text-gray-900 md:text-3xl">
                     {brand.name}
                   </h1>
+
                   {brand.description && (
-                    <p className="text-sm text-gray-500 mt-2 max-w-2xl leading-relaxed">
+                    <p className="mt-2 max-w-2xl text-sm leading-relaxed text-gray-500">
                       {brand.description}
                     </p>
                   )}
-                  <div className="flex items-center gap-6 mt-4 justify-center md:justify-start flex-wrap">
+
+                  {/* Brand statistics */}
+                  <div className="mt-4 flex flex-wrap items-center justify-center gap-6 md:justify-start">
+
+                    {/* Product count */}
                     <div className="flex items-center gap-1.5 text-sm text-gray-600">
-                      <Package size={14} className="text-primary" />
-                      <span className="font-bold">{totalItems}</span> sản phẩm
+                      <Package
+                        size={14}
+                        className="text-primary"
+                      />
+
+                      <span className="font-bold">
+                        {totalItems}
+                      </span>
+
+                      sản phẩm
                     </div>
+
+                    {/* Featured */}
                     {brand.isFeatured && (
                       <div className="flex items-center gap-1.5 text-sm text-amber-600">
-                        <Star size={14} fill="currentColor" />
-                        <span className="font-bold">Thương hiệu nổi bật</span>
+                        <Star
+                          size={14}
+                          fill="currentColor"
+                        />
+
+                        <span className="font-bold">
+                          Thương hiệu nổi bật
+                        </span>
                       </div>
                     )}
-                    {brand.maxDiscountPercentage != null && brand.maxDiscountPercentage > 0 && (
-                      <div className="flex items-center gap-1.5 text-sm text-red-500">
-                        <Tag size={14} />
-                        <span className="font-bold">Giảm đến {Math.round(brand.maxDiscountPercentage)}%</span>
-                      </div>
-                    )}
+
+                    {/* Discount */}
+                    {brand.maxDiscountPercentage != null &&
+                      brand.maxDiscountPercentage > 0 && (
+                        <div className="flex items-center gap-1.5 text-sm text-red-500">
+                          <Tag size={14} />
+
+                          <span className="font-bold">
+                            Giảm đến{" "}
+                            {Math.round(
+                              brand.maxDiscountPercentage
+                            )}
+                            %
+                          </span>
+                        </div>
+                      )}
                   </div>
                 </div>
+
+                {/* =========================
+              CHAT WITH BRAND
+          ========================== */}
+                <div className="flex w-full shrink-0 flex-col gap-2 md:w-auto">
+
+                  <Link
+                    href={`/client/chat?brandId=${brand.id}`}
+                    className="
+                flex
+                h-11
+                items-center
+                justify-center
+                gap-2
+                rounded-lg
+                bg-primary
+                px-6
+                text-sm
+                font-semibold
+                text-white
+                shadow-sm
+                transition-all
+                duration-200
+                hover:opacity-90
+                active:scale-[0.98]
+              "
+                  >
+                    <MessageCircle size={18} />
+
+                    Nhắn tin với Brand
+                  </Link>
+
+                  <p className="text-center text-xs text-gray-400">
+                    Trao đổi trực tiếp với cửa hàng
+                  </p>
+                </div>
+
               </div>
             </div>
           </div>
