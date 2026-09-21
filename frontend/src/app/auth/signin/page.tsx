@@ -19,7 +19,8 @@ export default function LoginPage() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const { setAuthToken, updateUser } = useUserStore();
   const animationSpeed = 0.8;
-
+  const [isMounted, setIsMounted] = useState(false);
+  
   const getRedirectPath = (role: string) => {
     if (role === "ADMIN") {
       return "/admin";

@@ -13,10 +13,16 @@ interface Props {
 const HomeBrand = ({ brands }: Props) => {
   const [currentIndex, setCurrentIndex] = useState(0);
 
-  // Cấu hình màu nền cho các card
-  const bgColors = ["bg-[#2b2b2b]", "bg-[#1a3a4a]", "bg-[#3b2a1a]", "bg-[#2d3436]"];
+  console.log("🔥 HOMEBRAND RECEIVED:", brands);
+  console.log("🔥 HOMEBRAND LENGTH:", brands?.length);
 
-  // Logic tự động chuyển slide sau mỗi 3 giây
+  const bgColors = [
+    "bg-[#2b2b2b]",
+    "bg-[#1a3a4a]",
+    "bg-[#3b2a1a]",
+    "bg-[#2d3436]",
+  ];
+
   useEffect(() => {
     if (!brands?.length) return;
 
@@ -27,14 +33,26 @@ const HomeBrand = ({ brands }: Props) => {
     return () => clearInterval(interval);
   }, [brands.length]);
 
-  if (!brands?.length) return null;
+  if (!brands?.length) {
+    return (
+      <div className="my-10 bg-red-100 border border-red-500 p-5">
+        <p className="text-red-600 font-bold">
+          HOMEBRAND KHÔNG NHẬN ĐƯỢC DATA
+        </p>
 
-  // Lấy ra 4 brand để hiển thị cùng lúc (hoặc tùy biến số lượng)
-  // Ở đây tôi hiển thị 4 brands và cho chúng lướt theo vòng lặp
+        <p>brands.length = {brands?.length ?? "undefined"}</p>
+      </div>
+    );
+
+
+
+
+  }
   const displayedBrands = [];
   for (let i = 0; i < 4; i++) {
     displayedBrands.push(brands[(currentIndex + i) % brands.length]);
   }
+  // phần còn lại giữ nguyên
 
   return (
     <div className="mt-1 font-vietnam">
