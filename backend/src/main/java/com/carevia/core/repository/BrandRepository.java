@@ -13,5 +13,6 @@ public interface BrandRepository extends JpaRepository<Brand, Long>, JpaSpecific
     Optional<Brand> findBySlug(String slug);
     Optional<Brand> findByNameIgnoreCase(String name);
     List<Brand> findByIsFeaturedTrue();
+    List<Brand> findByIsActiveTrue();
     boolean existsBySlug(String slug);
 }

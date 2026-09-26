@@ -21,7 +21,7 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
-
+import org.springframework.security.core.context.SecurityContextHolder;
 import java.util.Arrays;
 import java.util.List;
 
@@ -67,19 +67,37 @@ public class SecurityConfig {
                 // 1. CẤU HÌNH XỬ LÝ LỖI PHÂN QUYỀN CHUẨN (Thay thế đoạn ép mã OK cũ)
                 .exceptionHandling(exceptions -> exceptions
                         .authenticationEntryPoint((request, response, authException) -> {
-                            // Trả về đúng mã 401 Unauthorized khi không có Token hợp lệ
-                            response.setStatus(org.springframework.http.HttpStatus.UNAUTHORIZED.value());
-                            response.setContentType("application/json;charset=UTF-8");
 
-                            // Đóng gói cấu trúc lỗi an toàn thông tin (ApiResponse) dạng JSON
-                            String jsonResponse = "{"
-                                    + "\"status\": 401,"
-                                    + "\"error\": \"Unauthorized\","
-                                    + "\"message\": \"Yêu cầu quyền truy cập hệ thống (Thiếu Bearer Token).\""
-                                    + "}";
+                            response.setStatus(
+                                    org.springframework.http.HttpStatus.UNAUTHORIZED.value());
+
+                            response.setContentType(
+                                    "application/json;charset=UTF-8");
+
+                            System.out.println("===== SECURITY 401 =====");
+                            System.out.println(
+                                    "URI: " + request.getRequestURI());
+                            System.out.println(
+                                    "Authorization exists: "
+                                            + (request.getHeader("Authorization") != null));
+                            System.out.println(
+                                    "Authentication: "
+                                            + SecurityContextHolder
+                                                    .getContext()
+                                                    .getAuthentication());
+                            System.out.println(
+                                    "Reason: " + authException.getMessage());
+
+                            String jsonResponse = """
+                                    {
+                                      "status": 401,
+                                      "error": "Unauthorized",
+                                      "message": "Không thể xác thực người dùng."
+                                    }
+                                    """;
+
                             response.getWriter().write(jsonResponse);
                         }))
-
                 .authorizeHttpRequests(auth -> auth
                         // Cho phép truy cập công khai vào Swagger (Đã có cấu hình WebSecurityCustomizer
                         // bỏ qua bộ lọc ở trên)
@@ -94,7 +112,7 @@ public class SecurityConfig {
                         .permitAll()
 
                         // Không permitAll vô điều kiện cho /error để tránh lọt lưới bảo mật
-                        // .requestMatchers("/error").permitAll() // <-- XÓA HOẶC LÀM MỜ DÒNG NÀY ĐI
+                        .requestMatchers("/error").permitAll() 
 
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                         .requestMatchers("/api/v1/auth/**").permitAll()

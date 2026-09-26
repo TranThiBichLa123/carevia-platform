@@ -29,7 +29,13 @@ public interface DeviceRepository extends JpaRepository<Device, Long>, JpaSpecif
     @Query("SELECT d FROM Device d WHERE LOWER(d.name) LIKE LOWER(CONCAT('%', :keyword, '%')) OR LOWER(d.description) LIKE LOWER(CONCAT('%', :keyword, '%'))")
     Page<Device> searchByKeyword(@Param("keyword") String keyword, Pageable pageable);
 
-    @Query("SELECT d FROM Device d WHERE d.skinType LIKE %:skinType% AND d.status = 'AVAILABLE'")
+    @Query("""
+            SELECT d FROM Device d
+            WHERE LOWER(d.skinType) LIKE LOWER(CONCAT('%', :skinType, '%'))
+            AND d.status = com.carevia.shared.constant.DeviceStatus.AVAILABLE
+            AND d.deletedAt IS NULL
+            AND d.stock > 0
+            """)
     List<Device> findBySkinType(@Param("skinType") String skinType);
 
     @Query("SELECT d FROM Device d WHERE d.isBookingAvailable = true AND d.status = 'AVAILABLE'")
@@ -42,7 +48,8 @@ public interface DeviceRepository extends JpaRepository<Device, Long>, JpaSpecif
     List<Device> findBestSellingDevices(Pageable pageable);
 
     @Query("SELECT d FROM Device d WHERE d.category.id = :categoryId AND d.id != :deviceId AND d.status = 'AVAILABLE'")
-    List<Device> findSimilarDevices(@Param("categoryId") Long categoryId, @Param("deviceId") Long deviceId, Pageable pageable);
+    List<Device> findSimilarDevices(@Param("categoryId") Long categoryId, @Param("deviceId") Long deviceId,
+            Pageable pageable);
 
     boolean existsBySlug(String slug);
 

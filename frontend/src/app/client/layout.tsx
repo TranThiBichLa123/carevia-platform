@@ -1,8 +1,9 @@
-"use client"; // Thêm dòng này nếu bạn dùng các Component phía dưới
+"use client";
 
 import Header from "@/components/common/header/Header";
 import Footer from "@/components/common/footer/Footer";
 import AuthInitializer from "@/components/pages/auth/AuthInitializer";
+import Chatbot from '@/components/pages/ChatBot';
 
 export default function ClientLayout({
   children,
@@ -11,35 +12,17 @@ export default function ClientLayout({
 }>) {
   return (
     <>
-      {/* 1. Giữ lại logic khởi tạo và giao diện đặc thù cho trang Client */}
       <AuthInitializer />
       <Header />
 
-      <div className="bg-white min-h-screen pb-20">
+      <main className="bg-white min-h-screen pb-20">
         {children}
-      </div>
+      </main>
 
       <Footer />
 
-      {/* ❌ ĐÃ XÓA: <html>, <body> và <Toaster /> 
-          Những cái này phải để ở src/app/layout.tsx (file gốc) 
-
-          <html lang="vi">
-      <body className={`antialiased`}>
-        <AuthInitializer />
-        <Header />
-        <div className="bg-white min-h-screen pb-20">{children}</div>
-        <Footer />
-        <Toaster
-          position="bottom-right"
-          toastOptions={{
-            className: "rounded-lg shadow-lg border",
-            duration: 4000,
-          }}
-        />
-      </body>
-    </html>
-      */}
+      {/* ĐẶT CHATBOT Ở ĐÂY (NẰM BÊN NGOẠI CÙNG HOÀN TOÀN) */}
+      <Chatbot />
     </>
   );
 }

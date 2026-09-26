@@ -60,7 +60,13 @@ dependencies {
     
     // 9. Spring Filter
     implementation("com.turkraft.springfilter:jpa:3.1.9")
+
+    // implementation ("org.springframework.ai:spring-ai-vertex-ai-gemini-spring-boot-starter")
+    // Thêm pgvector nếu làm phần tìm kiếm tri thức RAG nâng cao
+    // implementation ("org.springframework.ai:spring-ai-pgvector-store-spring-boot-starter")
 }
+
+
 
 // Cấu hình để nhận diện đúng thư mục resources và template
 sourceSets {
