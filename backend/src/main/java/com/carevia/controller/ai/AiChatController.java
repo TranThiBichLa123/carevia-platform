@@ -26,13 +26,13 @@ public class AiChatController {
 
         String email = authentication.getName();
 
-        String reply = aiChatService.chat(
+       AiChatResponse response =
+        aiChatService.chat(
+                request.getConversationId(),
                 request.getMessage(),
                 email
         );
 
-        return ResponseEntity.ok(
-                new AiChatResponse(reply)
-        );
+        return ResponseEntity.ok(response);
     }
 }

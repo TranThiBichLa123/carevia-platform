@@ -2,15 +2,20 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 
-import { getAuthHeaders } from '@/lib/config';
 import { createPortal } from 'react-dom';
 import Mascot3D from "@/components/pages/Mascot3D";
+import { ChatDevice } from '@/types_enum/devices';
+
 interface Message {
-    sender: 'user' | 'bot';
+    sender: "user" | "bot";
     text: string;
+
+    type?: "TEXT" | "DEVICE_LIST";
+    devices?: ChatDevice[];
 }
 
 export default function Chatbot() {
+
     const [mounted, setMounted] = useState(false);
     const [isOpen, setIsOpen] = useState(false);
 
@@ -18,11 +23,15 @@ export default function Chatbot() {
         {
             sender: 'bot',
             text: 'Xin chào! Bạn cần hỗ trợ gì về các thiết bị chăm sóc da Carevia hôm nay?',
+            type: 'TEXT',
         },
     ]);
 
     const [input, setInput] = useState('');
     const [loading, setLoading] = useState(false);
+
+    const [conversationId, setConversationId] =
+        useState<number | null>(null);
 
     const messagesEndRef = useRef<HTMLDivElement | null>(null);
 
@@ -38,18 +47,23 @@ export default function Chatbot() {
         }
     }, [messages, loading, isOpen]);
 
-    const handleSend = async (e: React.FormEvent<HTMLFormElement>) => {
+    const handleSend = async (
+        e: React.FormEvent<HTMLFormElement>
+    ) => {
+
         e.preventDefault();
 
         if (!input.trim() || loading) return;
 
         const userMessage = input.trim();
 
+        // USER MESSAGE
         setMessages((prev) => [
             ...prev,
             {
                 sender: 'user',
                 text: userMessage,
+                type: 'TEXT',
             },
         ]);
 
@@ -57,32 +71,32 @@ export default function Chatbot() {
         setLoading(true);
 
         try {
-            const token = localStorage.getItem("carevia_access_token");
 
-            console.log("TOKEN EXISTS:", !!token);
-            console.log("TOKEN LENGTH:", token?.length);
+            const token =
+                localStorage.getItem("carevia_access_token");
 
             if (!token) {
-                throw new Error("Không tìm thấy carevia_access_token");
+                throw new Error(
+                    "Không tìm thấy carevia_access_token"
+                );
             }
 
             const response = await fetch(
                 "http://localhost:8081/api/v1/ai/chat",
                 {
                     method: "POST",
+
                     headers: {
                         "Content-Type": "application/json",
                         "Authorization": `Bearer ${token}`,
                     },
+
                     body: JSON.stringify({
+                        conversationId: conversationId,
                         message: userMessage,
                     }),
                 }
             );
-
-            console.log("CHAT STATUS:", response.status);
-
-           
 
             console.log(
                 "🤖 Chatbot response status:",
@@ -90,7 +104,9 @@ export default function Chatbot() {
             );
 
             if (!response.ok) {
-                const errorText = await response.text();
+
+                const errorText =
+                    await response.text();
 
                 console.error(
                     "❌ Chatbot API error:",
@@ -105,14 +121,28 @@ export default function Chatbot() {
 
             const data = await response.json();
 
+            if (data.conversationId != null) {
+                setConversationId(data.conversationId);
+            }
+
+            console.log(
+                " CHAT RESPONSE:",
+                data
+            );
+
+            // BOT MESSAGE
             setMessages((prev) => [
                 ...prev,
                 {
                     sender: "bot",
                     text: data.reply,
+                    type: data.type ?? "TEXT",
+                    devices: data.devices ?? [],
                 },
             ]);
+
         } catch (error) {
+
             console.error(
                 "❌ Lỗi kết nối Chatbot API:",
                 error
@@ -123,13 +153,15 @@ export default function Chatbot() {
                 {
                     sender: "bot",
                     text: "Không thể kết nối đến máy chủ Carevia.",
+                    type: "TEXT",
                 },
             ]);
+
         } finally {
+
             setLoading(false);
         }
     };
-
     if (!mounted) return null;
 
     return createPortal(
@@ -382,45 +414,230 @@ export default function Chatbot() {
                     >
                         <div className="flex min-h-full flex-col gap-3">
 
-                            {messages.map((msg, index) => (
-                                <div
-                                    key={index}
-                                    className={`
-              max-w-[82%]
-              break-words
-              px-3.5
-              py-2.5
-              text-[13px]
-              leading-relaxed
+                            {messages.map((msg, index) => {
 
-              ${msg.sender === "user"
-                                            ? `
-                    ml-auto
-                    rounded-2xl
-                    rounded-br-md
-                    bg-gradient-to-r
-                    from-purple-600
-                    to-purple-500
-                    text-white
-                    shadow-sm
-                  `
-                                            : `
-                    mr-auto
-                    rounded-2xl
-                    rounded-bl-md
-                    border
-                    border-gray-100
-                    bg-white
-                    text-gray-700
-                    shadow-sm
-                  `
-                                        }
+                                // ==========================================
+                                // DEVICE LIST MESSAGE
+                                // ==========================================
+                                if (
+                                    msg.sender === "bot" &&
+                                    msg.type === "DEVICE_LIST" &&
+                                    msg.devices &&
+                                    msg.devices.length > 0
+                                ) {
+                                    return (
+                                        <div
+                                            key={index}
+                                            className="mr-auto w-full max-w-[92%]"
+                                        >
+                                            {/* Bot reply */}
+                                            <div
+                                                className="
+                        mb-2
+                        rounded-2xl
+                        rounded-bl-md
+                        border
+                        border-gray-100
+                        bg-white
+                        px-3.5
+                        py-2.5
+                        text-[13px]
+                        leading-relaxed
+                        text-gray-700
+                        shadow-sm
+                    "
+                                            >
+                                                {msg.text}
+                                            </div>
+
+                                            {/* PRODUCT CARDS */}
+                                            <div className="space-y-2">
+                                                {msg.devices.map((device) => (
+                                                    <a
+                                                        key={device.id}
+                                                        href={`/client/devices/${device.id}`} className="
+                                flex
+                                items-center
+                                gap-3
+                                rounded-2xl
+                                border
+                                border-gray-200
+                                bg-white
+                                p-2.5
+                                shadow-sm
+                                transition-all
+                                duration-200
+                                hover:border-purple-300
+                                hover:shadow-md
+                            "
+                                                    >
+                                                        {/* PRODUCT IMAGE */}
+                                                        <div
+                                                            className="
+                                    flex
+                                    h-[72px]
+                                    w-[72px]
+                                    shrink-0
+                                    items-center
+                                    justify-center
+                                    overflow-hidden
+                                    rounded-xl
+                                    bg-gradient-to-br
+                                    from-purple-50
+                                    to-pink-50
+                                "
+                                                        >
+                                                            {device.imageUrl ? (
+                                                                <img
+                                                                    src={device.imageUrl}
+                                                                    alt={device.name}
+                                                                    className="
+                                            h-full
+                                            w-full
+                                            object-contain
+                                            p-1
+                                        "
+                                                                />
+                                                            ) : (
+                                                                <span className="text-2xl">
+                                                                    ✨
+                                                                </span>
+                                                            )}
+                                                        </div>
+
+                                                        {/* PRODUCT INFORMATION */}
+                                                        <div className="min-w-0 flex-1">
+
+                                                            {device.brand && (
+                                                                <p
+                                                                    className="
+                                            mb-0.5
+                                            text-[10px]
+                                            font-semibold
+                                            uppercase
+                                            tracking-wide
+                                            text-purple-500
+                                        "
+                                                                >
+                                                                    {device.brand}
+                                                                </p>
+                                                            )}
+
+                                                            <p
+                                                                className="
+                                        line-clamp-2
+                                        text-[13px]
+                                        font-semibold
+                                        leading-snug
+                                        text-gray-800
+                                    "
+                                                            >
+                                                                {device.name}
+                                                            </p>
+
+                                                            <p
+                                                                className="
+                                        mt-1
+                                        text-[13px]
+                                        font-bold
+                                        text-purple-600
+                                    "
+                                                            >
+                                                                {Number(device.price)
+                                                                    .toLocaleString("vi-VN")} ₫
+                                                            </p>
+
+                                                            {device.skinType && (
+                                                                <p
+                                                                    className="
+                                            mt-0.5
+                                            truncate
+                                            text-[11px]
+                                            text-gray-500
+                                        "
+                                                                >
+                                                                    Phù hợp: {device.skinType}
+                                                                </p>
+                                                            )}
+                                                        </div>
+
+                                                        {/* ARROW */}
+                                                        <span
+                                                            className="
+                                    shrink-0
+                                    text-lg
+                                    text-purple-400
+                                "
+                                                        >
+                                                            ›
+                                                        </span>
+                                                    </a>
+                                                ))}
+                                            </div>
+
+                                            {/* VIEW MORE */}
+                                            <a
+                                                href={`/client/devices/${msg.devices[0].id}`}
+                                                className="
+                        mt-2
+                        block
+                        pr-1
+                        text-right
+                        text-[11px]
+                        font-medium
+                        text-purple-600
+                        transition
+                        hover:text-purple-700
+                    "
+                                            >
+                                                Xem chi tiết sản phẩm →
+                                            </a>
+                                        </div>
+                                    );
+                                }
+
+                                // ==========================================
+                                // NORMAL TEXT MESSAGE
+                                // ==========================================
+                                return (
+                                    <div
+                                        key={index}
+                                        className={`
+                max-w-[82%]
+                break-words
+                px-3.5
+                py-2.5
+                text-[13px]
+                leading-relaxed
+
+                ${msg.sender === "user"
+                                                ? `
+                            ml-auto
+                            rounded-2xl
+                            rounded-br-md
+                            bg-gradient-to-r
+                            from-purple-600
+                            to-purple-500
+                            text-white
+                            shadow-sm
+                        `
+                                                : `
+                            mr-auto
+                            rounded-2xl
+                            rounded-bl-md
+                            border
+                            border-gray-100
+                            bg-white
+                            text-gray-700
+                            shadow-sm
+                        `
+                                            }
             `}
-                                >
-                                    {msg.text}
-                                </div>
-                            ))}
-
+                                    >
+                                        {msg.text}
+                                    </div>
+                                );
+                            })}
                             {/* Loading */}
                             {loading && (
                                 <div
