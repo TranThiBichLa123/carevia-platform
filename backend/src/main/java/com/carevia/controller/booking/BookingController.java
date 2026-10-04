@@ -13,7 +13,6 @@ import com.carevia.shared.annotation.Authenticated;
 import com.carevia.shared.annotation.StaffOrAdmin;
 import com.carevia.shared.annotation.StaffOnly;
 import com.carevia.shared.dto.request.booking.CreateBookingRequest;
-import com.carevia.shared.dto.request.booking.UpdateBookingStatusRequest;
 import com.carevia.shared.dto.request.session.CreateSessionRequest;
 import com.carevia.shared.exception.UnauthorizedException;
 import com.carevia.shared.util.SecurityUtils;

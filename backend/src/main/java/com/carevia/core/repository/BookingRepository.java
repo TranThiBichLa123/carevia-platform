@@ -24,6 +24,10 @@ public interface BookingRepository extends JpaRepository<Booking, Long>, JpaSpec
 
     Page<Booking> findByAccountIdAndStatus(Long accountId, BookingStatus status, Pageable pageable);
 
+    Page<Booking> findByAccountIdOrderByCreatedAtDesc(
+            Long accountId,
+            Pageable pageable);
+
     List<Booking> findByStatus(BookingStatus status);
 
     @Query("SELECT COUNT(b) FROM Booking b WHERE b.account.id = :accountId AND b.appointmentDate = :date AND b.status NOT IN ('CANCELLED', 'EXPIRED')")
@@ -49,5 +53,25 @@ public interface BookingRepository extends JpaRepository<Booking, Long>, JpaSpec
 
     // Lấy các đơn booking thành công từ một mốc thời gian của 1 Staff cụ thể
     @Query("SELECT b FROM Booking b WHERE b.session.assignedStaff.id = :staffId AND b.status = com.carevia.shared.constant.BookingStatus.COMPLETED AND b.createdAt >= :startDate")
-    List<Booking> findCompletedBookingsByStaffSince(@Param("staffId") Long staffId, @Param("startDate") Instant startDate);
+    List<Booking> findCompletedBookingsByStaffSince(@Param("staffId") Long staffId,
+            @Param("startDate") Instant startDate);
+
+    @Query("""
+            SELECT b
+            FROM Booking b
+            WHERE b.account.id = :accountId
+              AND b.appointmentDate >= :today
+              AND b.status NOT IN (
+                  com.carevia.shared.constant.BookingStatus.CANCELLED,
+                  com.carevia.shared.constant.BookingStatus.EXPIRED,
+                  com.carevia.shared.constant.BookingStatus.COMPLETED,
+                  com.carevia.shared.constant.BookingStatus.NO_SHOW
+              )
+            ORDER BY b.appointmentDate ASC,
+                     b.startTime ASC
+            """)
+    List<Booking> findUpcomingBookings(
+            @Param("accountId") Long accountId,
+            @Param("today") LocalDate today);
+
 }
