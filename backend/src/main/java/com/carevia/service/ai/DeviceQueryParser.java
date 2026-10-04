@@ -18,6 +18,53 @@ public class DeviceQueryParser {
         this.brandRepository = brandRepository;
     }
 
+    private String extractProductKeyword(String text) {
+
+        if (text == null || text.isBlank()) {
+            return null;
+        }
+
+        String keyword = text.toLowerCase();
+
+        // Các từ mang tính câu lệnh tìm kiếm
+        keyword = keyword
+                .replace("tìm kiếm", " ")
+                .replace("tìm cho tôi", " ")
+                .replace("tìm giúp tôi", " ")
+                .replace("tìm", " ")
+                .replace("thiết bị", " ")
+                .replace("sản phẩm", " ")
+                .replace("máy", " ");
+
+        // Xóa phần điều kiện giá
+        keyword = keyword.replaceAll(
+                "(?:dưới|không quá|tối đa)\\s+\\d+(?:[.,]\\d+)?\\s*(?:triệu|tr|nghìn|ngàn|k)",
+                " ");
+
+        keyword = keyword
+                .replaceAll("\\s+", " ")
+                .trim();
+
+        if (keyword.isBlank()) {
+            return null;
+        }
+
+        return keyword;
+    }
+
+   private boolean hasDeviceSearchIntent(String text) {
+
+    if (text == null || text.isBlank()) {
+        return false;
+    }
+
+    String normalized = text.toLowerCase();
+
+    return normalized.contains("tìm")
+            || normalized.contains("thiết bị")
+            || normalized.contains("máy chăm sóc")
+            || normalized.contains("sản phẩm");
+}
     public DeviceSearchCriteria parse(String message) {
 
         if (message == null || message.isBlank()) {
@@ -26,8 +73,7 @@ public class DeviceQueryParser {
 
         String text = message.toLowerCase();
 
-        DeviceSearchCriteria.DeviceSearchCriteriaBuilder builder =
-                DeviceSearchCriteria.builder();
+        DeviceSearchCriteria.DeviceSearchCriteriaBuilder builder = DeviceSearchCriteria.builder();
 
         // =========================
         // SKIN TYPE
@@ -88,7 +134,19 @@ public class DeviceQueryParser {
         String brand = detectBrand(text);
 
         if (brand != null) {
+
             builder.brand(brand);
+
+        } else {
+
+           if (hasDeviceSearchIntent(text)) {
+
+    String keyword = extractProductKeyword(text);
+
+    if (keyword != null) {
+        builder.keyword(keyword);
+    }
+}
         }
 
         // =========================
@@ -109,31 +167,38 @@ public class DeviceQueryParser {
                 || text.contains("giá thấp nhất")) {
 
             builder.sort(
-                    DeviceSearchCriteria.SortType.PRICE_ASC
-            );
+                    DeviceSearchCriteria.SortType.PRICE_ASC);
 
         } else if (text.contains("đắt nhất")
                 || text.contains("giá cao nhất")) {
 
             builder.sort(
-                    DeviceSearchCriteria.SortType.PRICE_DESC
-            );
+                    DeviceSearchCriteria.SortType.PRICE_DESC);
 
         } else if (text.contains("đánh giá cao nhất")
                 || text.contains("rating cao nhất")) {
 
             builder.sort(
-                    DeviceSearchCriteria.SortType.RATING_DESC
-            );
+                    DeviceSearchCriteria.SortType.RATING_DESC);
 
         } else if (text.contains("phổ biến nhất")) {
 
             builder.sort(
-                    DeviceSearchCriteria.SortType.POPULAR
-            );
+                    DeviceSearchCriteria.SortType.POPULAR);
         }
 
-        return builder.build();
+        DeviceSearchCriteria criteria = builder.build();
+
+        System.out.println(
+                "AI DEVICE SEARCH"
+                        + " | brand=" + criteria.getBrand()
+                        + " | keyword=" + criteria.getKeyword()
+                        + " | minPrice=" + criteria.getMinPrice()
+                        + " | maxPrice=" + criteria.getMaxPrice()
+                        + " | skinType=" + criteria.getSkinType()
+                        + " | skinConcern=" + criteria.getSkinConcern());
+
+        return criteria;
     }
 
     // =========================
@@ -142,8 +207,7 @@ public class DeviceQueryParser {
 
     private String detectBrand(String text) {
 
-        List<Brand> brands =
-                brandRepository.findByIsActiveTrue();
+        List<Brand> brands = brandRepository.findByIsActiveTrue();
 
         for (Brand brand : brands) {
 
@@ -152,8 +216,7 @@ public class DeviceQueryParser {
                 continue;
             }
 
-            String brandName =
-                    brand.getName().toLowerCase();
+            String brandName = brand.getName().toLowerCase();
 
             if (text.contains(brandName)) {
                 return brand.getName();
@@ -170,41 +233,33 @@ public class DeviceQueryParser {
     private BigDecimal extractMaxPrice(String text) {
 
         Pattern millionPattern = Pattern.compile(
-                "(?:dưới|không quá|tối đa)\\s+(\\d+(?:[.,]\\d+)?)\\s*(?:triệu|tr)"
-        );
+                "(?:dưới|không quá|tối đa)\\s+(\\d+(?:[.,]\\d+)?)\\s*(?:triệu|tr)");
 
-        Matcher millionMatcher =
-                millionPattern.matcher(text);
+        Matcher millionMatcher = millionPattern.matcher(text);
 
         if (millionMatcher.find()) {
 
-            String number =
-                    millionMatcher.group(1)
-                            .replace(",", ".");
+            String number = millionMatcher.group(1)
+                    .replace(",", ".");
 
             return new BigDecimal(number)
                     .multiply(
-                            new BigDecimal("1000000")
-                    );
+                            new BigDecimal("1000000"));
         }
 
         Pattern thousandPattern = Pattern.compile(
-                "(?:dưới|không quá|tối đa)\\s+(\\d+(?:[.,]\\d+)?)\\s*(?:nghìn|ngàn|k)"
-        );
+                "(?:dưới|không quá|tối đa)\\s+(\\d+(?:[.,]\\d+)?)\\s*(?:nghìn|ngàn|k)");
 
-        Matcher thousandMatcher =
-                thousandPattern.matcher(text);
+        Matcher thousandMatcher = thousandPattern.matcher(text);
 
         if (thousandMatcher.find()) {
 
-            String number =
-                    thousandMatcher.group(1)
-                            .replace(",", ".");
+            String number = thousandMatcher.group(1)
+                    .replace(",", ".");
 
             return new BigDecimal(number)
                     .multiply(
-                            new BigDecimal("1000")
-                    );
+                            new BigDecimal("1000"));
         }
 
         return null;

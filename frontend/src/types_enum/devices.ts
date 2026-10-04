@@ -6,7 +6,15 @@ export interface Category {
   image: string;
   categoryType: string;
 }
-
+export interface ChatDevice {
+  id: number;
+  name: string;
+  slug: string;
+  brand: string | null;
+  price: number;
+  imageUrl: string | null;
+  skinType: string | null;
+}
 export interface Brand {
   id: string;
   _id?: string;

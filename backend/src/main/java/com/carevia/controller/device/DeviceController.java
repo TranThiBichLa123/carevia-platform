@@ -11,12 +11,10 @@ import java.util.List;
 import com.carevia.service.DeviceService;
 import com.carevia.service.UserBehaviorService;
 import com.carevia.shared.annotation.AdminOnly;
-import com.carevia.shared.annotation.Authenticated;
 import com.carevia.shared.constant.BehaviorType;
 import com.carevia.shared.dto.request.device.CreateDeviceRequest;
 import com.carevia.shared.dto.request.device.UpdateDeviceRequest;
 import com.carevia.shared.dto.response.device.DeviceResponse;
-import com.carevia.shared.dto.response.device.ExperienceStepResponse;
 import com.carevia.shared.util.SecurityUtils;
 
 import jakarta.validation.Valid;

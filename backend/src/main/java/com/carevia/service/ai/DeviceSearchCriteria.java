@@ -1,6 +1,5 @@
 package com.carevia.service.ai;
 
-
 import lombok.*;
 
 import java.math.BigDecimal;
@@ -21,6 +20,7 @@ public class DeviceSearchCriteria {
     private BigDecimal maxPrice;
 
     private String brand;
+    private String keyword;
 
     private SortType sort;
 
