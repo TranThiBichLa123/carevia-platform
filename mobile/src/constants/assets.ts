@@ -1,0 +1,16 @@
+export const assets = {
+  homeHero: require("../../assets/figma/d3e23.png"),
+  homeFeature: require("../../assets/figma/ee6dd.png"),
+  productSonic: require("../../assets/figma/977a3.png"),
+  productLed: require("../../assets/figma/2fb7e.png"),
+  productRoller: require("../../assets/figma/22842.png"),
+  wishLed: require("../../assets/figma/bb11d.png"),
+  wishMassage: require("../../assets/figma/a4b86.png"),
+  wishPremium: require("../../assets/figma/ddfba.png"),
+  wishCleanser: require("../../assets/figma/872fa.png"),
+  serviceNano: require("../../assets/figma/3c4b2.png"),
+  serviceSonic: require("../../assets/figma/86c5a.png"),
+  serviceLed: require("../../assets/figma/3ec80.png"),
+  bookingSonic: require("../../assets/figma/3d89e.png"),
+  bookingLed: require("../../assets/figma/ef544.png"),
+} as const
