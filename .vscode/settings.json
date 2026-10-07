@@ -1,3 +1,24 @@
+// {
+//     "java.debug.settings.onBuildFailureProceed": true
+// }
+
 {
-    "java.debug.settings.onBuildFailureProceed": true
+  "java.debug.settings.onBuildFailureProceed": true,
+
+  // 1. Chặn Java Language Server không đi vào quét thư mục mobile & node_modules
+  "java.import.exclusions": [
+    "**/node_modules/**",
+    "**/mobile/**"
+  ],
+
+  // 2. Chặn Gradle Extension không tự động quét các file build.gradle trong mobile
+  "gradle.excludeProjects": [
+    "**/mobile/**"
+  ],
+
+  // 3. Ẩn thư mục node_modules khỏi bộ lọc của VS Code
+  "files.exclude": {
+    "**/node_modules": true
+  },
+  "java.compile.nullAnalysis.mode": "automatic"
 }
