@@ -97,40 +97,41 @@ public class SecurityConfig {
 
                             response.getWriter().write(jsonResponse);
                         }))
-                .authorizeHttpRequests(auth -> auth
-                        // Cho phép truy cập công khai vào Swagger (Đã có cấu hình WebSecurityCustomizer
-                        // bỏ qua bộ lọc ở trên)
-                        .requestMatchers(
-                                "/v3/api-docs/**",
-                                "/v3/api-docs.yaml",
-                                "/swagger-ui/**",
-                                "/swagger-ui/index.html",
-                                "/swagger-resources/**",
-                                "/webjars/**",
-                                "/favicon.ico")
-                        .permitAll()
+               .authorizeHttpRequests(auth -> auth
+        // 1. Mở quyền cho WebSocket và File Tĩnh (Static Files)
+        .requestMatchers(
+                "/",
+                "/index.html",
+                "/css/**",
+                "/js/**",
+                "/websocket/**",
+                "/v3/api-docs/**",
+                "/v3/api-docs.yaml",
+                "/swagger-ui/**",
+                "/swagger-ui/index.html",
+                "/swagger-resources/**",
+                "/webjars/**",
+                "/favicon.ico"
+        ).permitAll()
 
-                        // Không permitAll vô điều kiện cho /error để tránh lọt lưới bảo mật
-                        .requestMatchers("/error").permitAll() 
+        // 2. Mở cho endpoint báo lỗi của Spring
+        .requestMatchers("/error").permitAll() 
 
-                        .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
-                        .requestMatchers("/api/v1/auth/**").permitAll()
-                        .requestMatchers("/api/v1/recommendations/**").permitAll()
-                        .requestMatchers(HttpMethod.GET, "/api/v1/devices/**").permitAll()
-                        .requestMatchers(HttpMethod.GET, "/api/v1/vouchers/device/**").permitAll()
-                        .requestMatchers(HttpMethod.GET, "/api/v1/system-settings/**").permitAll()
-                        .requestMatchers("/api/v1/payments/zalopay/callback").permitAll()
-                        .requestMatchers(HttpMethod.GET, "/api/v1/bookings/sessions/available").permitAll()
-                        // Cấu hình cụ thể cho Orders (Có thể viết hiển thị hoặc để rơi vào
-                        // .anyRequest())
-                        .requestMatchers("/api/v1/orders/**").authenticated()
+        .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
+        .requestMatchers("/api/v1/auth/**").permitAll()
+        .requestMatchers("/api/v1/recommendations/**").permitAll()
+        .requestMatchers(HttpMethod.GET, "/api/v1/devices/**").permitAll()
+        .requestMatchers(HttpMethod.GET, "/api/v1/vouchers/device/**").permitAll()
+        .requestMatchers(HttpMethod.GET, "/api/v1/system-settings/**").permitAll()
+        .requestMatchers("/api/v1/payments/zalopay/callback").permitAll()
+        .requestMatchers(HttpMethod.GET, "/api/v1/bookings/sessions/available").permitAll()
+.requestMatchers("/api/v1/chat/history").permitAll()
 
-                        .requestMatchers("/api/v1/wishlist/**").authenticated()
-                        .requestMatchers("/api/v1/bookings/**").authenticated()
+        .requestMatchers("/api/v1/orders/**").authenticated()
+        .requestMatchers("/api/v1/wishlist/**").authenticated()
+        .requestMatchers("/api/v1/bookings/**").authenticated()
 
-                        // Tất cả các request khác (bao gồm cả orders nếu không khai báo trên) đều phải
-                        // login
-                        .anyRequest().authenticated())
+        .anyRequest().authenticated())
 
                 .addFilterBefore(jwtFilter, UsernamePasswordAuthenticationFilter.class);
         return http.build();

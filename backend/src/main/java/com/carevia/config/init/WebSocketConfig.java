@@ -1,19 +1,27 @@
-// package com.carevia.config.init;
+package com.carevia.config.init;
 
-// @Configuration
-// @EnableWebSocketMessageBroker
-// public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
 
-//     @Override
-//     public void configureMessageBroker(MessageBrokerRegistry config) {
-//         config.enableSimpleBroker("/topic"); // Nơi Backend gửi thông báo tới
-//         config.setApplicationDestinationPrefixes("/app");
-//     }
+import org.springframework.context.annotation.Configuration;
+import org.springframework.messaging.simp.config.MessageBrokerRegistry;
+import org.springframework.web.socket.config.annotation.EnableWebSocketMessageBroker;
+import org.springframework.web.socket.config.annotation.StompEndpointRegistry;
+import org.springframework.web.socket.config.annotation.WebSocketMessageBrokerConfigurer;
 
-//     @Override
-//     public void registerStompEndpoints(StompEndpointRegistry registry) {
-//         registry.addEndpoint("/ws-notification") // URL để Frontend kết nối
-//                 .setAllowedOriginPatterns("*") // Cho phép các domain khác kết nối
-//                 .withSockJS(); // Hỗ trợ các trình duyệt cũ
-//     }
-// }
+@Configuration
+@EnableWebSocketMessageBroker
+public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
+
+    @Override
+    public void registerStompEndpoints(StompEndpointRegistry registry) {
+        // Endpoint cho client (SockJS) kết nối vào, cho phép CORS từ frontend
+        registry.addEndpoint("/websocket")
+                .setAllowedOriginPatterns("*")
+                .withSockJS();
+    }
+
+    @Override
+    public void configureMessageBroker(MessageBrokerRegistry registry) {
+        registry.enableSimpleBroker("/topic");
+        registry.setApplicationDestinationPrefixes("/app");
+    }
+}

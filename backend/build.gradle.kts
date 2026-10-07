@@ -61,6 +61,12 @@ dependencies {
     // 9. Spring Filter
     implementation("com.turkraft.springfilter:jpa:3.1.9")
 
+// 10. WebSocket & Reactive Chat
+    implementation("org.springframework.boot:spring-boot-starter-websocket")
+    implementation("org.springframework.boot:spring-boot-starter-webflux")
+
+
+
     // implementation ("org.springframework.ai:spring-ai-vertex-ai-gemini-spring-boot-starter")
     // Thêm pgvector nếu làm phần tìm kiếm tri thức RAG nâng cao
     // implementation ("org.springframework.ai:spring-ai-pgvector-store-spring-boot-starter")
