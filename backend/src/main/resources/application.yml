@@ -12,6 +12,9 @@ spring:
   application:
     name: carevia-backend
 
+    config:
+    import: optional:file:.env
+
   datasource:
     url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/carevia?options=-c%20timezone=UTC}
     username: ${SPRING_DATASOURCE_USERNAME:carevia_user}
