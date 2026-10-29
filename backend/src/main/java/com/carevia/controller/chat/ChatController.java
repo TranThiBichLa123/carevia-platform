@@ -1,55 +1,42 @@
 package com.carevia.controller.chat;
 
-import com.carevia.core.domain.chat.ChatMessage;
-import com.carevia.core.domain.chat.ChatMessageEntity;
-import com.carevia.core.repository.ChatMessageRepository;
+import com.carevia.shared.dto.request.chat.ChatRequest;
+import com.carevia.shared.dto.response.chat.ChatResponse;
+import com.carevia.shared.dto.response.chat.ConversationResponse;
+import com.carevia.service.ChatService;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
-import org.springframework.http.ResponseEntity;
-import org.springframework.messaging.handler.annotation.MessageMapping;
-import org.springframework.messaging.handler.annotation.Payload;
-import org.springframework.messaging.handler.annotation.SendTo;
-import org.springframework.messaging.simp.SimpMessageHeaderAccessor;
-import org.springframework.stereotype.Controller;
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.ResponseBody;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.*;
 
-import java.time.LocalDateTime;
 import java.util.List;
 
-@Controller
+@RestController
+@RequestMapping("/api/v1/chat")
 @RequiredArgsConstructor
 public class ChatController {
 
-    private final ChatMessageRepository chatMessageRepository;
+    private final ChatService chatService;
 
-    @MessageMapping("/v1/chat.register")
-    @SendTo("/topic/public")
-    public ChatMessage register(@Payload ChatMessage chatMessage, SimpMessageHeaderAccessor headerAccessor) {
-        if (headerAccessor.getSessionAttributes() != null) {
-            headerAccessor.getSessionAttributes().put("username", chatMessage.getSender());
-        }
-        return chatMessage;
+    @GetMapping("/conversations")
+    public List<ConversationResponse> getConversations() {
+        return chatService.getConversations();
     }
 
-    @MessageMapping("/v1/chat.send")
-    @SendTo("/topic/public")
-    public ChatMessage sendMessage(@Payload ChatMessage chatMessage) {
-        // 1. Lưu tin nhắn vào Database
-        ChatMessageEntity entity = ChatMessageEntity.builder()
-                .sender(chatMessage.getSender())
-                .content(chatMessage.getContent())
-                .type(chatMessage.getType())
-                .timestamp(LocalDateTime.now())
-                .build();
-        chatMessageRepository.save(entity);
-
-        return chatMessage;
+    @PostMapping("/conversations")
+    @ResponseStatus(HttpStatus.CREATED)
+    public ConversationResponse openConversation(@RequestParam Long brandId) {
+        return chatService.openConversation(brandId);
     }
 
-    // 2. REST API lấy lịch sử tin nhắn
-    @GetMapping("/api/v1/chat/history")
-    @ResponseBody
-    public ResponseEntity<List<ChatMessageEntity>> getChatHistory() {
-        return ResponseEntity.ok(chatMessageRepository.findTop50ByOrderByTimestampAsc());
+    @GetMapping("/conversations/{conversationId}/messages")
+    public List<ChatResponse> getMessages(@PathVariable Long conversationId) {
+        return chatService.getMessages(conversationId);
+    }
+
+    @PostMapping("/messages")
+    @ResponseStatus(HttpStatus.CREATED)
+    public ChatResponse sendMessage(@Valid @RequestBody ChatRequest request) {
+        return chatService.sendMessage(request);
     }
 }
