@@ -125,8 +125,6 @@ public class SecurityConfig {
         .requestMatchers(HttpMethod.GET, "/api/v1/system-settings/**").permitAll()
         .requestMatchers("/api/v1/payments/zalopay/callback").permitAll()
         .requestMatchers(HttpMethod.GET, "/api/v1/bookings/sessions/available").permitAll()
-.requestMatchers("/api/v1/chat/history").permitAll()
-
         .requestMatchers("/api/v1/orders/**").authenticated()
         .requestMatchers("/api/v1/wishlist/**").authenticated()
         .requestMatchers("/api/v1/bookings/**").authenticated()

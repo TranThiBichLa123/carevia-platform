@@ -15,7 +15,9 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
     public void registerStompEndpoints(StompEndpointRegistry registry) {
         // Endpoint cho client (SockJS) kết nối vào, cho phép CORS từ frontend
         registry.addEndpoint("/websocket")
-                .setAllowedOriginPatterns("*")
+                .setAllowedOriginPatterns(
+                        "http://localhost:3000",
+                        "https://carevia-platform-xkkw.vercel.app")
                 .withSockJS();
     }
 
