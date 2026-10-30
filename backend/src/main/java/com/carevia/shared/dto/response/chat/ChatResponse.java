@@ -31,6 +31,15 @@ public class ChatResponse {
 
     private List<AttachmentResponse> attachments;
 
+    /** Thẻ sản phẩm khi type = PRODUCT */
+    private List<ProductCardResponse> products;
+
+    /** Thẻ đơn hàng khi type = ORDER */
+    private OrderCardResponse order;
+
+    /** Thẻ voucher khi type = VOUCHER */
+    private VoucherCardResponse voucher;
+
     private Instant createdAt;
 
     /** Trả lại đúng giá trị FE gửi lên để FE thay tin optimistic bằng tin thật */
