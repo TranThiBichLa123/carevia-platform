@@ -5,15 +5,10 @@ import { Suspense } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { ArrowLeft, CheckCheck, Info, Loader2, Search, Send } from "lucide-react";
+import { ArrowLeft, Info, Loader2, Search, Send } from "lucide-react";
 import { BrandData, deviceApi } from "@/lib/deviceApi";
 import { ChatConversation, ChatMessage, chatApi } from "@/services/chat/chatApi";
-
-const messageTime = (value: string) =>
-  new Date(value).toLocaleTimeString("vi-VN", {
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+import ChatMessageView from "@/components/chat/ChatMessageView";
 
 const conversationTime = (value: string | null) =>
   value
@@ -315,6 +310,16 @@ function ChatPageContent() {
                         <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[9px] font-bold uppercase text-primary">
                           Brand
                         </span>
+                        {selectedConversation.status === "PENDING" && (
+                          <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[9px] font-bold text-amber-700">
+                            Chờ phản hồi
+                          </span>
+                        )}
+                        {selectedConversation.status === "RESOLVED" && (
+                          <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[9px] font-bold text-emerald-700">
+                            Đã giải quyết
+                          </span>
+                        )}
                       </div>
                       <p className="text-[11px] text-gray-500">Trao đổi với thương hiệu</p>
                     </div>
@@ -328,37 +333,14 @@ function ChatPageContent() {
                       Hãy gửi tin nhắn đầu tiên cho {selectedConversation.brandName}.
                     </p>
                   ) : (
-                    messages.map((item) => {
-                      const isMe = item.sender === "CLIENT";
-                      return (
-                        <div
-                          key={item.id}
-                          className={`flex items-end gap-2 ${isMe ? "justify-end" : "justify-start"}`}
-                        >
-                          <div
-                            className={`flex max-w-[80%] flex-col ${
-                              isMe ? "items-end" : "items-start"
-                            }`}
-                          >
-                            <div
-                              className={`whitespace-pre-wrap break-words rounded-2xl px-4 py-2.5 text-xs leading-relaxed shadow-sm ${
-                                isMe
-                                  ? "rounded-br-sm bg-primary text-white"
-                                  : "rounded-bl-sm border border-gray-100 bg-white text-gray-800"
-                              }`}
-                            >
-                              {item.content}
-                            </div>
-                            <div className="mt-1 flex items-center gap-1 px-1">
-                              <span className="text-[10px] text-gray-400">
-                                {messageTime(item.createdAt)}
-                              </span>
-                              {isMe && <CheckCheck size={12} className="text-primary" />}
-                            </div>
-                          </div>
-                        </div>
-                      );
-                    })
+                    messages.map((item) => (
+                      <ChatMessageView
+                        key={item.id}
+                        message={item}
+                        isMe={item.sender === "CLIENT"}
+                        viewer="client"
+                      />
+                    ))
                   )}
                   <div ref={messagesEndRef} />
                 </div>

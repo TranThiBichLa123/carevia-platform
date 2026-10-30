@@ -1,18 +1,29 @@
 "use client";
 
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
-import { CheckCheck, Loader2, Search, Send } from "lucide-react";
+import {
+  CheckCircle2,
+  Loader2,
+  MessageSquareText,
+  Package,
+  RotateCcw,
+  Search,
+  Send,
+  Ticket,
+} from "lucide-react";
 import {
   ChatConversation,
   ChatMessage,
+  ConversationStatus,
   chatApi,
 } from "@/services/chat/chatApi";
-
-const formatMessageTime = (value: string) =>
-  new Date(value).toLocaleTimeString("vi-VN", {
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+import ChatMessageView from "@/components/chat/ChatMessageView";
+import {
+  CannedRepliesPicker,
+  OrderPickerModal,
+  ProductPickerModal,
+  VoucherPickerModal,
+} from "@/components/chat/StaffChatTools";
 
 const formatConversationTime = (value: string | null) =>
   value
@@ -21,6 +32,32 @@ const formatConversationTime = (value: string | null) =>
         month: "2-digit",
       })
     : "Mới";
+
+const STATUS_META: Record<ConversationStatus, { label: string; className: string }> = {
+  OPEN: { label: "Đang xử lý", className: "bg-blue-100 text-blue-700" },
+  PENDING: { label: "Chờ phản hồi", className: "bg-amber-100 text-amber-700" },
+  RESOLVED: { label: "Đã giải quyết", className: "bg-emerald-100 text-emerald-700" },
+};
+
+type ConversationFilter = "ALL" | "UNREAD" | ConversationStatus;
+
+const FILTERS: Array<{ value: ConversationFilter; label: string }> = [
+  { value: "ALL", label: "Tất cả" },
+  { value: "UNREAD", label: "Chưa đọc" },
+  { value: "PENDING", label: "Chờ phản hồi" },
+  { value: "RESOLVED", label: "Đã giải quyết" },
+];
+
+const messagePreview = (
+  message: ChatMessage,
+  fallback: string | null
+): string | null => {
+  if (message.content) return message.content;
+  if (message.products?.length) return `🛍️ Đã gửi ${message.products.length} sản phẩm`;
+  if (message.order) return `📦 Đơn hàng ${message.order.orderCode}`;
+  if (message.voucher) return `🎟️ Voucher ${message.voucher.code}`;
+  return fallback;
+};
 
 export default function StaffChatPage() {
   const [conversations, setConversations] = useState<ChatConversation[]>([]);
@@ -31,6 +68,10 @@ export default function StaffChatPage() {
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
+  const [statusFilter, setStatusFilter] = useState<ConversationFilter>("ALL");
+  const [activeTool, setActiveTool] = useState<"product" | "order" | "voucher" | null>(null);
+  const [showCanned, setShowCanned] = useState(false);
+  const [updatingConversation, setUpdatingConversation] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
   const selectedConversation = useMemo(
@@ -39,10 +80,16 @@ export default function StaffChatPage() {
   );
   const filteredConversations = useMemo(
     () =>
-      conversations.filter((item) =>
-        item.clientName.toLowerCase().includes(searchQuery.trim().toLowerCase())
-      ),
-    [conversations, searchQuery]
+      conversations.filter((item) => {
+        const matchesSearch = item.clientName
+          .toLowerCase()
+          .includes(searchQuery.trim().toLowerCase());
+        if (!matchesSearch) return false;
+        if (statusFilter === "ALL") return true;
+        if (statusFilter === "UNREAD") return item.unreadCount > 0;
+        return item.status === statusFilter;
+      }),
+    [conversations, searchQuery, statusFilter]
   );
 
   useEffect(() => {
@@ -140,6 +187,40 @@ export default function StaffChatPage() {
     }
   };
 
+  const handleToolMessageSent = (sentMessage: ChatMessage) => {
+    if (!selectedConversation) return;
+    setMessages((current) => [...current, sentMessage]);
+    setConversations((current) =>
+      current.map((item) =>
+        item.id === selectedConversation.id
+          ? {
+              ...item,
+              lastMessage: messagePreview(sentMessage, item.lastMessage),
+              lastMessageAt: sentMessage.createdAt,
+              status: item.status === "PENDING" ? ("OPEN" as const) : item.status,
+            }
+          : item
+      )
+    );
+  };
+
+  const handleUpdateStatus = async (status: ConversationStatus) => {
+    if (!selectedConversation || updatingConversation) return;
+    setUpdatingConversation(true);
+    setError("");
+    try {
+      const updated = await chatApi.updateConversation(selectedConversation.id, { status });
+      setConversations((current) =>
+        current.map((item) => (item.id === updated.id ? updated : item))
+      );
+    } catch (updateError) {
+      console.error("Unable to update conversation", updateError);
+      setError("Không thể cập nhật trạng thái hội thoại.");
+    } finally {
+      setUpdatingConversation(false);
+    }
+  };
+
   return (
     <div className="flex h-[calc(100vh-80px)] min-h-[560px] w-full overflow-hidden bg-gray-100 p-3">
       <div className="flex flex-1 overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm">
@@ -162,6 +243,22 @@ export default function StaffChatPage() {
                 placeholder="Tìm tên khách hàng..."
                 className="h-9 w-full rounded-xl bg-gray-100/80 pl-9 pr-4 text-xs outline-none focus:bg-white focus:ring-2 focus:ring-primary/20"
               />
+            </div>
+            <div className="mt-3 flex flex-wrap gap-1.5">
+              {FILTERS.map((filter) => (
+                <button
+                key={filter.value}
+                type="button"
+                onClick={() => setStatusFilter(filter.value)}
+                className={`rounded-full px-2.5 py-1 text-[10px] font-semibold ${
+                  statusFilter === filter.value
+                    ? "bg-primary text-white"
+                    : "bg-gray-100 text-gray-500 hover:bg-gray-200"
+                }`}
+                >
+                {filter.label}
+                </button>
+              ))}
             </div>
           </div>
 
@@ -234,7 +331,52 @@ export default function StaffChatPage() {
                     <p className="text-[11px] text-gray-500">Khách hàng</p>
                   </div>
                 </div>
-                <span className="text-xs text-gray-400">{selectedConversation.brandName}</span>
+                <div className="flex items-center gap-2">
+                  {selectedConversation.tags.map((tag) => (
+                    <span
+                      key={tag}
+                      className="rounded-full bg-gray-100 px-2 py-0.5 text-[10px] font-semibold text-gray-600"
+                    >
+                      {tag}
+                    </span>
+                  ))}
+                  <span
+                    className={`rounded-full px-2.5 py-1 text-[10px] font-semibold ${
+                      STATUS_META[selectedConversation.status].className
+                    }`}
+                  >
+                    {STATUS_META[selectedConversation.status].label}
+                  </span>
+                  {selectedConversation.status !== "RESOLVED" ? (
+                    <button
+                      type="button"
+                      onClick={() => handleUpdateStatus("RESOLVED")}
+                      disabled={updatingConversation}
+                      className="flex items-center gap-1 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-[11px] font-semibold text-emerald-700 hover:bg-emerald-100 disabled:opacity-50"
+                    >
+                      {updatingConversation ? (
+                        <Loader2 size={12} className="animate-spin" />
+                      ) : (
+                        <CheckCircle2 size={13} />
+                      )}
+                      Đánh dấu đã giải quyết
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => handleUpdateStatus("OPEN")}
+                      disabled={updatingConversation}
+                      className="flex items-center gap-1 rounded-xl border border-gray-200 px-3 py-1.5 text-[11px] font-semibold text-gray-600 hover:bg-gray-50 disabled:opacity-50"
+                    >
+                      {updatingConversation ? (
+                        <Loader2 size={12} className="animate-spin" />
+                      ) : (
+                        <RotateCcw size={13} />
+                      )}
+                      Mở lại
+                    </button>
+                  )}
+                </div>
               </div>
 
               <div className="flex-1 space-y-4 overflow-y-auto bg-slate-50/50 p-4 md:p-6">
@@ -243,43 +385,66 @@ export default function StaffChatPage() {
                     Chưa có tin nhắn trong cuộc trò chuyện này.
                   </p>
                 ) : (
-                  messages.map((item) => {
-                    const isMe = item.sender === "BRAND";
-                    return (
-                      <div
-                        key={item.id}
-                        className={`flex items-end gap-2 ${isMe ? "justify-end" : "justify-start"}`}
-                      >
-                        <div
-                          className={`flex max-w-[80%] flex-col ${
-                            isMe ? "items-end" : "items-start"
-                          }`}
-                        >
-                          <div
-                            className={`whitespace-pre-wrap break-words rounded-2xl px-4 py-2.5 text-xs leading-relaxed shadow-sm ${
-                              isMe
-                                ? "rounded-br-sm bg-primary text-white"
-                                : "rounded-bl-sm border border-gray-100 bg-white text-gray-800"
-                            }`}
-                          >
-                            {item.content}
-                          </div>
-                          <div className="mt-1 flex items-center gap-1 px-1">
-                            <span className="text-[10px] text-gray-400">
-                              {formatMessageTime(item.createdAt)}
-                            </span>
-                            {isMe && <CheckCheck size={12} className="text-primary" />}
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })
+                  messages.map((item) => (
+                    <ChatMessageView
+                      key={item.id}
+                      message={item}
+                      isMe={item.sender === "BRAND"}
+                      viewer="staff"
+                    />
+                  ))
                 )}
                 <div ref={messagesEndRef} />
               </div>
 
               <div className="shrink-0 border-t border-gray-100 bg-white p-3 md:p-4">
                 {error && <p className="mb-2 text-xs text-red-600">{error}</p>}
+                <div className="mb-2 flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setActiveTool("product")}
+                    className="flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[11px] font-semibold text-gray-600 hover:bg-gray-100"
+                  >
+                    <Package size={14} className="text-primary" />
+                    Sản phẩm
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTool("order")}
+                    className="flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[11px] font-semibold text-gray-600 hover:bg-gray-100"
+                  >
+                    <Send size={14} className="rotate-[-45deg] text-primary" />
+                    Đơn hàng
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTool("voucher")}
+                    className="flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[11px] font-semibold text-gray-600 hover:bg-gray-100"
+                  >
+                    <Ticket size={14} className="text-primary" />
+                    Voucher
+                  </button>
+                  <div className="relative">
+                    <button
+                      type="button"
+                      onClick={() => setShowCanned((value) => !value)}
+                      className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[11px] font-semibold ${
+                        showCanned
+                          ? "bg-primary/10 text-primary"
+                          : "text-gray-600 hover:bg-gray-100"
+                      }`}
+                    >
+                      <MessageSquareText size={14} className="text-primary" />
+                      Trả lời mẫu
+                    </button>
+                    {showCanned && (
+                      <CannedRepliesPicker
+                        onPick={(content) => setInputMessage(content)}
+                        onClose={() => setShowCanned(false)}
+                      />
+                    )}
+                  </div>
+                </div>
                 <form onSubmit={handleSendMessage} className="flex items-center gap-2">
                   <input
                     value={inputMessage}
@@ -298,6 +463,28 @@ export default function StaffChatPage() {
                   </button>
                 </form>
               </div>
+
+              {activeTool === "product" && (
+                <ProductPickerModal
+                  conversation={selectedConversation}
+                  onClose={() => setActiveTool(null)}
+                  onSent={handleToolMessageSent}
+                />
+              )}
+              {activeTool === "order" && (
+                <OrderPickerModal
+                  conversationId={selectedConversation.id}
+                  onClose={() => setActiveTool(null)}
+                  onSent={handleToolMessageSent}
+                />
+              )}
+              {activeTool === "voucher" && (
+                <VoucherPickerModal
+                  conversationId={selectedConversation.id}
+                  onClose={() => setActiveTool(null)}
+                  onSent={handleToolMessageSent}
+                />
+              )}
             </>
           ) : (
             <div className="flex flex-1 items-center justify-center p-8 text-center text-sm text-gray-400">
