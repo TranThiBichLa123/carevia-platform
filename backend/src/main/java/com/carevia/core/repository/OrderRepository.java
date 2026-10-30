@@ -80,4 +80,18 @@ public interface OrderRepository extends JpaRepository<Order, Long>, JpaSpecific
         List<Order> findOrdersWithItemsByAccountId(
                         @Param("accountId") Long accountId);
 
+        // Đơn hàng của một khách có chứa sản phẩm thuộc brand (phục vụ tra cứu trong chat)
+        @Query("""
+                        SELECT DISTINCT o
+                        FROM Order o
+                        LEFT JOIN FETCH o.items i
+                        LEFT JOIN FETCH i.device d
+                        WHERE o.account.id = :accountId
+                          AND d.brand.id = :brandId
+                        ORDER BY o.createdAt DESC
+                        """)
+        List<Order> findByAccountIdAndBrandId(
+                        @Param("accountId") Long accountId,
+                        @Param("brandId") Long brandId);
+
 }
