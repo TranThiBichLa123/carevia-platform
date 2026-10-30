@@ -16,7 +16,13 @@ public class ChatMessage {
     private MessageStatus status;
 
     public enum MessageType {
-        CHAT, LEAVE, JOIN
+        CHAT, LEAVE, JOIN,
+        /** Tin nhắn kèm thẻ sản phẩm (1-5 sản phẩm) */
+        PRODUCT,
+        /** Tin nhắn kèm thẻ đơn hàng */
+        ORDER,
+        /** Tin nhắn kèm thẻ voucher */
+        VOUCHER
     }
 
 }

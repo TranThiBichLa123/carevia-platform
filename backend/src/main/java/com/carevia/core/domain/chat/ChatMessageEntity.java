@@ -47,4 +47,17 @@ public class ChatMessageEntity {
     @Builder.Default
     private List<ChatAttachmentEntity> attachments = new ArrayList<>();
 
+    /** Sản phẩm đính kèm khi type = PRODUCT */
+    @OneToMany(mappedBy = "message", cascade = CascadeType.ALL, orphanRemoval = true)
+    @Builder.Default
+    private List<ChatMessageProductEntity> products = new ArrayList<>();
+
+    /** Đơn hàng đính kèm khi type = ORDER */
+    @OneToOne(mappedBy = "message", cascade = CascadeType.ALL, orphanRemoval = true)
+    private ChatMessageOrderEntity orderRef;
+
+    /** Voucher đính kèm khi type = VOUCHER */
+    @OneToOne(mappedBy = "message", cascade = CascadeType.ALL, orphanRemoval = true)
+    private ChatMessageVoucherEntity voucherRef;
+
 }
