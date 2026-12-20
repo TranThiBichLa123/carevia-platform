@@ -2,3 +2,5 @@
 .env.*
 **/backend/.env
 .expo/
+AGENTS.md
+.agents/
