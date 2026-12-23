@@ -2,9 +2,13 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 
+import dynamic from 'next/dynamic';
 import { createPortal } from 'react-dom';
-import Mascot3D from "@/components/pages/Mascot3D";
 import { ChatDevice } from '@/types_enum/devices';
+
+const Mascot3D = dynamic(() => import('@/components/pages/Mascot3D'), {
+    ssr: false,
+});
 
 interface Message {
     sender: "user" | "bot";

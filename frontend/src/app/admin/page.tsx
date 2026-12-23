@@ -6,6 +6,7 @@ import {
 	ChartColumnBig,
 	ClipboardList,
 	MessageSquareMore,
+	RotateCcw,
 	Settings2,
 	Shield,
 } from "lucide-react";
@@ -48,6 +49,12 @@ const adminSections = [
 		description: "Duyệt nội dung toàn sàn, xử lý nội dung vi phạm và giám sát trạng thái hiển thị.",
 		href: "/admin/reviews",
 		icon: MessageSquareMore,
+	},
+	{
+		title: "Quản lý Hoàn tiền",
+		description: "Duyệt yêu cầu hoàn tiền, xác nhận giải ngân và theo dõi trả hàng trên toàn sàn.",
+		href: "/admin/refunds",
+		icon: RotateCcw,
 	},
 	
 	{
@@ -145,7 +152,11 @@ export default function AdminDashboardPage() {
 
 	const activeUsers = accounts.filter((account) => account.status === "ACTIVE").length;
 	const totalRevenue = orders
-		.filter((order) => order.status === "COMPLETED" || order.status === "PAID" || order.status === "PROCESSING")
+		.filter(
+			(order) =>
+				(order.status === "COMPLETED" || order.status === "PAID" || order.status === "PROCESSING") &&
+				order.refundStatus !== "SUCCESS"
+		)
 		.reduce((sum, order) => sum + order.totalAmount, 0);
 	const completedBookings = bookings.filter((booking) => booking.status === "COMPLETED").length;
 	const pendingApprovals = accounts.filter(

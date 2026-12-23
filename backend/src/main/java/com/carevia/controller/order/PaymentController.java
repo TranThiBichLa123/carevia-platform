@@ -5,6 +5,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+import com.carevia.service.PayPalService;
 import com.carevia.service.ZaloPayService;
 import com.carevia.shared.annotation.Authenticated;
 import com.carevia.shared.exception.UnauthorizedException;
@@ -19,6 +20,7 @@ import java.util.Map;
 public class PaymentController {
 
     private final ZaloPayService zaloPayService;
+    private final PayPalService payPalService;
 
     /**
      * Create a ZaloPay payment order for an existing order.
@@ -65,6 +67,55 @@ public class PaymentController {
     public ResponseEntity<?> verifyZaloPayPayment(@PathVariable Long orderId) {
         try {
             Map<String, Object> result = zaloPayService.verifyAndConfirmPayment(orderId);
+            return ResponseEntity.ok(result);
+        } catch (Exception e) {
+            String msg = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
+            return ResponseEntity.badRequest().body(Map.of("message", msg));
+        }
+    }
+
+    // ----------------------------------------------------------------
+    // PayPal Sandbox APIs (supports real refund API)
+    // ----------------------------------------------------------------
+
+    @GetMapping("/paypal/config")
+    @Operation(summary = "Get PayPal Sandbox public config (configured flag and exchange rate)")
+    public ResponseEntity<?> getPayPalConfig() {
+        return ResponseEntity.ok(Map.of(
+                "configured", payPalService.isConfigured(),
+                "vndToUsdRate", payPalService.getEffectiveRate()
+        ));
+    }
+
+    @PostMapping("/paypal/create")
+    @Authenticated
+    @Operation(summary = "Create PayPal Sandbox order and return approval URL")
+    public ResponseEntity<?> createPayPalOrder(@RequestBody Map<String, Object> request) {
+        Long orderId = Long.parseLong(request.get("orderId").toString());
+        String returnUrl = request.containsKey("returnUrl") ? (String) request.get("returnUrl") : null;
+        String cancelUrl = request.containsKey("cancelUrl") ? (String) request.get("cancelUrl") : null;
+
+        Long accountId = SecurityUtils.getCurrentUserId()
+                .orElseThrow(() -> new UnauthorizedException("Authentication required"));
+
+        try {
+            Map<String, Object> result = payPalService.createPayPalOrder(orderId, accountId, returnUrl, cancelUrl);
+            return ResponseEntity.ok(result);
+        } catch (Exception e) {
+            String msg = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
+            return ResponseEntity.badRequest().body(Map.of("message", msg));
+        }
+    }
+
+    @PostMapping("/paypal/capture")
+    @Authenticated
+    @Operation(summary = "Capture approved PayPal Sandbox order and confirm payment")
+    public ResponseEntity<?> capturePayPalOrder(@RequestBody Map<String, Object> request) {
+        Long orderId = Long.parseLong(request.get("orderId").toString());
+        String paypalOrderId = request.containsKey("paypalOrderId") ? (String) request.get("paypalOrderId") : null;
+
+        try {
+            Map<String, Object> result = payPalService.capturePayPalOrder(orderId, paypalOrderId);
             return ResponseEntity.ok(result);
         } catch (Exception e) {
             String msg = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();

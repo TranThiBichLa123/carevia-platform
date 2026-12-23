@@ -13,6 +13,7 @@ import { CreditCard, Lock, CheckCircle, AlertCircle, Ticket } from "lucide-react
 import Image from "next/image";
 import { getOrderById, type Order, createOrderFromCart, OrderStatus, PaymentStatus } from "@/lib/orderApi";
 import { createZaloPayOrder } from "@/lib/zaloPayApi";
+import { createPayPalOrder } from "@/lib/payPalApi";
 import { useUserStore, useCartStore } from "@/lib/store";
 import { toast } from "sonner";
 import { Address } from "@/types_enum/devices";
@@ -33,6 +34,7 @@ const CheckoutPageContent = () => {
   const [selectedAddress, setSelectedAddress] = useState<Address | null>(null);
   const [addresses, setAddresses] = useState<Address[]>([]);
   const [isCreatingOrder, setIsCreatingOrder] = useState(false);
+  const [selectedPaymentMethod, setSelectedPaymentMethod] = useState<"ZALOPAY" | "PAYPAL">("ZALOPAY");
   const searchParams = useSearchParams();
   const router = useRouter();
   const { auth_token, authUser, isAuthenticated, verifyAuth } = useUserStore();
@@ -40,6 +42,13 @@ const CheckoutPageContent = () => {
 
   const orderId = searchParams.get("orderId");
   const isBuyNow = searchParams.get("buyNow") === "true";
+  const paypalCancelled = searchParams.get("paypalCancelled") === "true";
+
+  useEffect(() => {
+    if (paypalCancelled) {
+      toast.info("Bạn đã hủy thanh toán PayPal. Bạn có thể chọn lại phương thức và thanh toán lại.");
+    }
+  }, [paypalCancelled]);
 
   // Verify authentication on component mount
   useEffect(() => {
@@ -344,10 +353,16 @@ const CheckoutPageContent = () => {
         setIsCreatingOrder(false);
       }
 
-      const successUrl = `${window.location.origin}/client/success?orderId=${finalOrder._id}`;
-      const result = await createZaloPayOrder(finalOrder._id, auth_token!, successUrl);
-
-      window.location.href = result.orderUrl;
+      if (selectedPaymentMethod === "PAYPAL") {
+        const returnUrl = `${window.location.origin}/client/success?orderId=${finalOrder._id}&provider=paypal`;
+        const cancelUrl = `${window.location.origin}/client/user/checkout?orderId=${finalOrder._id}&paypalCancelled=true`;
+        const result = await createPayPalOrder(finalOrder._id, auth_token!, returnUrl, cancelUrl);
+        window.location.href = result.approvalUrl;
+      } else {
+        const successUrl = `${window.location.origin}/client/success?orderId=${finalOrder._id}`;
+        const result = await createZaloPayOrder(finalOrder._id, auth_token!, successUrl);
+        window.location.href = result.orderUrl;
+      }
     } catch (error) {
       console.error("Error processing payment:", error);
       const msg = error instanceof Error ? error.message : "Không thể tạo thanh toán. Vui lòng thử lại.";
@@ -478,16 +493,55 @@ const CheckoutPageContent = () => {
 
           <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-6">
             <h2 className="text-xl font-bold text-gray-900 mb-6">Thông tin thanh toán</h2>
-            <div className="space-y-4">
-              <div className="flex items-center gap-3 p-4 border-2 border-primary-light bg-primary-light/20 rounded-lg">
-                <CreditCard className="w-5 h-5 text-primary" />
+            <div className="space-y-3">
+              <button
+                type="button"
+                onClick={() => setSelectedPaymentMethod("ZALOPAY")}
+                className={`w-full text-left flex items-center gap-3 p-4 border-2 rounded-lg transition-all ${
+                  selectedPaymentMethod === "ZALOPAY"
+                    ? "border-primary bg-primary-light/20"
+                    : "border-gray-200 hover:border-gray-300 bg-white"
+                }`}
+              >
+                <CreditCard className="w-5 h-5 text-primary shrink-0" />
                 <div className="flex-1">
-                  <h3 className="font-medium text-gray-900">Zalopay Checkout</h3>
-                  <p className="text-sm text-gray-600">Thanh toán an toàn với ZaloPay (ví điện tử, thẻ ATM, thẻ quốc tế)</p>
+                  <h3 className="font-medium text-gray-900">ZaloPay</h3>
+                  <p className="text-sm text-gray-600">
+                    Thanh toán bằng ví điện tử, thẻ ATM, thẻ quốc tế. Nếu hoàn tiền, Admin hoàn chuyển khoản thủ công về STK ngân hàng bạn cung cấp.
+                  </p>
                 </div>
-                <CheckCircle className="w-5 h-5 text-primary" />
-              </div>
-              <div className="flex items-center gap-2 text-sm text-gray-600">
+                {selectedPaymentMethod === "ZALOPAY" && (
+                  <CheckCircle className="w-5 h-5 text-primary shrink-0" />
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setSelectedPaymentMethod("PAYPAL")}
+                className={`w-full text-left flex items-center gap-3 p-4 border-2 rounded-lg transition-all ${
+                  selectedPaymentMethod === "PAYPAL"
+                    ? "border-[#0070ba] bg-blue-50/70"
+                    : "border-gray-200 hover:border-gray-300 bg-white"
+                }`}
+              >
+                <CreditCard className="w-5 h-5 text-[#0070ba] shrink-0" />
+                <div className="flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="font-medium text-gray-900">PayPal</h3>
+                    {/* <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700">
+                      Hỗ trợ hoàn tiền API tự động
+                    </span> */}
+                  </div>
+                  <p className="text-sm text-gray-600">
+                    Thanh toán qua ví PayPal (tự quy đổi VND → USD). Khi hoàn tiền, tiền tự động trừ ví Merchant và cộng về ví PayPal của bạn.
+                  </p>
+                </div>
+                {selectedPaymentMethod === "PAYPAL" && (
+                  <CheckCircle className="w-5 h-5 text-[#0070ba] shrink-0" />
+                )}
+              </button>
+
+              <div className="flex items-center gap-2 text-sm text-gray-600 pt-1">
                 <Lock className="w-4 h-4" />
                 <span>Thông tin thanh toán của bạn được bảo mật và mã hóa</span>
               </div>
@@ -648,7 +702,7 @@ const CheckoutPageContent = () => {
               ) : (
                 <>
                   <Lock className="w-4 h-4 mr-2" />
-                  Thanh toán với Zalopay
+                  {selectedPaymentMethod === "PAYPAL" ? "Thanh toán với PayPal" : "Thanh toán với ZaloPay"}
                 </>
               )}
             </Button>
@@ -660,7 +714,9 @@ const CheckoutPageContent = () => {
             )}
 
             <div className="mt-4 text-center">
-              <p className="text-xs text-gray-500">Thanh toán an toàn • Mã hóa SSL • Hỗ trợ bởi ZaloPay</p>
+              <p className="text-xs text-gray-500">
+                Thanh toán an toàn • Mã hóa SSL • Hỗ trợ bởi {selectedPaymentMethod === "PAYPAL" ? "PayPal Sandbox" : "ZaloPay"}
+              </p>
             </div>
           </div>
         </div>

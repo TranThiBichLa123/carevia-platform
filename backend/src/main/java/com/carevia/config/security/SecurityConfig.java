@@ -144,6 +144,12 @@ public class SecurityConfig {
                 "http://localhost:3000",
                 "https://carevia-platform-xkkw.vercel.app" // 👈 Thêm domain Vercel Frontend
         ));
+        // Expo web (mobile chạy trên trình duyệt khi dev) dùng cổng ngẫu nhiên: 8082, 19006...
+        // App native (Expo Go/APK) không gửi Origin nên không bị CORS chặn.
+        config.setAllowedOriginPatterns(List.of(
+                "http://localhost:[*]",
+                "http://127.0.0.1:[*]"
+        ));
 
         config.setAllowedMethods(List.of("GET", "POST", "PUT", "DELETE", "OPTIONS", "PATCH"));
         config.setAllowedHeaders(

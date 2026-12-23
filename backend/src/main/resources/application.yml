@@ -50,8 +50,8 @@ spring:
 
   servlet:
     multipart:
-      max-file-size: 10MB
-      max-request-size: 10MB
+      max-file-size: 50MB
+      max-request-size: 55MB
 
 # Cấu hình MinIO
 minio:
@@ -67,6 +67,13 @@ zalopay:
   key2: ${ZALOPAY_KEY2}
   endpoint: ${ZALOPAY_ENDPOINT:https://sb-openapi.zalopay.vn}
   callback-url: ${ZALOPAY_CALLBACK_URL:http://localhost:8081/api/v1/payments/zalopay/callback}
+
+# Cấu hình PayPal (Sandbox)
+paypal:
+  client-id: ${PAYPAL_CLIENT_ID:}
+  client-secret: ${PAYPAL_CLIENT_SECRET:}
+  base-url: ${PAYPAL_BASE_URL:https://api-m.sandbox.paypal.com}
+  vnd-to-usd-rate: ${PAYPAL_VND_TO_USD_RATE:25000}
 
 # Cấu hình App
 app:

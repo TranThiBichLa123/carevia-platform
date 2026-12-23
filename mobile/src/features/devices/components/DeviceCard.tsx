@@ -1,8 +1,12 @@
 import { Ionicons } from "@expo/vector-icons"
 import { router } from "expo-router"
-import { Image, Pressable, StyleSheet, Text, View } from "react-native"
-import { Device } from "@/features/devices/device.mock"
+import { Alert, Pressable, StyleSheet, Text, View } from "react-native"
+import RemoteImage from "@/components/ui/RemoteImage"
 import { colors, radius, shadow, spacing } from "@/constants/theme"
+import { formatCurrency } from "@/lib/format"
+import { requireAuth, useSession } from "@/lib/store"
+import { getErrorMessage } from "@/services/api/client"
+import type { Device } from "@/services/api/types"
 
 export default function DeviceCard({
   device,
@@ -13,9 +17,26 @@ export default function DeviceCard({
   compact?: boolean
   fullWidth?: boolean
 }) {
+  const liked = useSession((state) => state.wishlistIds.includes(device.id))
+  const toggleWishlist = useSession((state) => state.toggleWishlist)
+  const discount = Math.round(device.discountPercentage ?? 0)
+  const hasOldPrice =
+    device.originalPrice != null && device.originalPrice > device.price
+
+  async function onToggleLike() {
+    if (!requireAuth()) return
+    try {
+      await toggleWishlist(device.id)
+    } catch (error) {
+      Alert.alert("Không cập nhật được yêu thích", getErrorMessage(error))
+    }
+  }
+
   return (
     <Pressable
-      onPress={() => router.push("/(client)/product-detail")}
+      onPress={() =>
+        router.push({ pathname: "/(client)/product-detail", params: { id: device.id } })
+      }
       style={[
         styles.card,
         compact && styles.compactCard,
@@ -23,29 +44,44 @@ export default function DeviceCard({
       ]}
     >
       <View style={styles.imageWrap}>
-        <Image resizeMode="cover" source={device.image} style={styles.image} />
-        <Pressable accessibilityLabel="Thêm vào yêu thích" style={styles.heart}>
+        <RemoteImage style={styles.image} uri={device.image} />
+        <Pressable
+          accessibilityLabel={liked ? "Bỏ yêu thích" : "Thêm vào yêu thích"}
+          hitSlop={8}
+          onPress={onToggleLike}
+          style={styles.heart}
+        >
           <Ionicons
-            color={colors.mutedForeground}
-            name="heart-outline"
+            color={liked ? colors.danger : colors.mutedForeground}
+            name={liked ? "heart" : "heart-outline"}
             size={18}
           />
         </Pressable>
-        {device.discount ? (
+        {discount > 0 ? (
           <View style={styles.discount}>
-            <Text style={styles.discountText}>{device.discount}</Text>
+            <Text style={styles.discountText}>-{discount}%</Text>
           </View>
         ) : null}
       </View>
       <View style={styles.content}>
-        <Text style={styles.category}>{device.category}</Text>
+        <Text numberOfLines={1} style={styles.category}>
+          {device.brand?.name ?? device.category?.name ?? "CareVia"}
+        </Text>
         <Text numberOfLines={2} style={styles.name}>
           {device.name}
         </Text>
+        {device.averageRating ? (
+          <View style={styles.ratingRow}>
+            <Ionicons color={colors.warning} name="star" size={12} />
+            <Text style={styles.ratingText}>
+              {device.averageRating.toFixed(1)} · {device.sold ?? 0} đã bán
+            </Text>
+          </View>
+        ) : null}
         <View style={styles.priceRow}>
-          <Text style={styles.price}>{device.price}</Text>
-          {device.oldPrice ? (
-            <Text style={styles.oldPrice}>{device.oldPrice}</Text>
+          <Text style={styles.price}>{formatCurrency(device.price)}</Text>
+          {hasOldPrice ? (
+            <Text style={styles.oldPrice}>{formatCurrency(device.originalPrice)}</Text>
           ) : null}
         </View>
       </View>
@@ -103,11 +139,19 @@ const styles = StyleSheet.create({
     lineHeight: 20,
     fontWeight: "800",
   },
-  priceRow: {
-    marginTop: spacing.md,
+  ratingRow: {
+    marginTop: spacing.xs,
     flexDirection: "row",
     alignItems: "center",
-    gap: spacing.sm,
+    gap: 4,
+  },
+  ratingText: { color: colors.mutedForeground, fontSize: 11 },
+  priceRow: {
+    marginTop: spacing.sm,
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    columnGap: spacing.sm,
   },
   price: { color: colors.danger, fontSize: 15, fontWeight: "900" },
   oldPrice: {

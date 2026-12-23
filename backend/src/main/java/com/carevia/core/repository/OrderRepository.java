@@ -30,6 +30,25 @@ public interface OrderRepository extends JpaRepository<Order, Long>, JpaSpecific
 
         List<Order> findByStatus(OrderStatus status);
 
+        List<Order> findByStatusAndCreatedAtBefore(OrderStatus status, Instant cutoff);
+
+        @Query("""
+                        SELECT o FROM Order o
+                        WHERE o.status = com.carevia.shared.constant.OrderStatus.PAID
+                          AND COALESCE(o.paidAt, o.updatedAt, o.createdAt) < :cutoff
+                        """)
+        List<Order> findOverduePaidOrders(@Param("cutoff") Instant cutoff);
+
+        @Query("""
+                        SELECT o FROM Order o
+                        WHERE o.status IN (
+                            com.carevia.shared.constant.OrderStatus.PROCESSING,
+                            com.carevia.shared.constant.OrderStatus.SHIPPING
+                        )
+                          AND COALESCE(o.shippedAt, o.updatedAt, o.createdAt) < :cutoff
+                        """)
+        List<Order> findOverdueShippingOrders(@Param("cutoff") Instant cutoff);
+
         long countByStatus(OrderStatus status);
 
         // Lấy các đơn mua thiết bị thành công từ một mốc thời gian
@@ -80,14 +99,16 @@ public interface OrderRepository extends JpaRepository<Order, Long>, JpaSpecific
         List<Order> findOrdersWithItemsByAccountId(
                         @Param("accountId") Long accountId);
 
-        // Đơn hàng của một khách có chứa sản phẩm thuộc brand (phục vụ tra cứu trong chat)
+        // Đơn hàng của một khách có chứa sản phẩm thuộc brand (phục vụ tra cứu trong chat).
+        // Dùng EXISTS thay vì lọc trên JOIN FETCH để Order.items luôn được nạp đầy đủ.
         @Query("""
-                        SELECT DISTINCT o
+                        SELECT o
                         FROM Order o
-                        LEFT JOIN FETCH o.items i
-                        LEFT JOIN FETCH i.device d
                         WHERE o.account.id = :accountId
-                          AND d.brand.id = :brandId
+                          AND EXISTS (
+                              SELECT i.id FROM OrderItem i
+                              WHERE i.order = o
+                                AND i.device.brand.id = :brandId)
                         ORDER BY o.createdAt DESC
                         """)
         List<Order> findByAccountIdAndBrandId(

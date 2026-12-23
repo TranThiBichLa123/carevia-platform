@@ -6,10 +6,31 @@ import Screen from "@/components/layout/Screen"
 import PrimaryButton from "@/components/ui/PrimaryButton"
 import TextField from "@/components/ui/TextField"
 import { colors, radius, spacing, typography } from "@/constants/theme"
+import { authApi } from "@/services/api/auth.api"
+import { getErrorMessage } from "@/services/api/client"
 
 export default function ForgotPasswordScreen() {
   const [email, setEmail] = useState("")
   const [sent, setSent] = useState(false)
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  async function handleSubmit() {
+    if (!/^\S+@\S+\.\S+$/.test(email.trim())) {
+      setError("Vui lòng nhập email hợp lệ.")
+      return
+    }
+    setLoading(true)
+    setError(null)
+    try {
+      await authApi.forgotPassword(email)
+      setSent(true)
+    } catch (err) {
+      setError(getErrorMessage(err, "Không gửi được yêu cầu."))
+    } finally {
+      setLoading(false)
+    }
+  }
 
   return (
     <Screen>
@@ -39,7 +60,8 @@ export default function ForgotPasswordScreen() {
             placeholder="ban@example.com"
             value={email}
           />
-          <PrimaryButton onPress={() => setSent(true)}>
+          {error ? <Text style={styles.error}>{error}</Text> : null}
+          <PrimaryButton loading={loading} onPress={handleSubmit}>
             Gửi hướng dẫn
           </PrimaryButton>
         </View>
@@ -89,4 +111,11 @@ const styles = StyleSheet.create({
     textAlign: "center",
   },
   form: { marginTop: 36, gap: spacing.xl },
+  error: {
+    padding: spacing.md,
+    borderRadius: radius.md,
+    backgroundColor: "#fff1f2",
+    color: colors.danger,
+    fontSize: 13,
+  },
 })

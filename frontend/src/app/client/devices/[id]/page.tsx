@@ -16,8 +16,10 @@ import {
   ShieldCheck,
   PackageCheck,
   BadgePercent,
+  MessageCircle,
 } from "lucide-react";
 import Image from "next/image";
+import Link from "next/link";
 import dynamic from "next/dynamic";
 import React from "react";
 import FavoriteBadge from "@/components/common/FavoriteBadge";
@@ -241,6 +243,16 @@ const ProductDetails = async ({
 
               {/* Product Actions (Quantity + Add to Cart) */}
               <ProductActions product={product} />
+
+              {product.brand?.id && (
+                <Link
+                  href={`/client/chat?brandId=${product.brand.id}&deviceId=${product.id}`}
+                  className="flex w-full items-center justify-center gap-2 rounded-xl border border-primary/40 px-4 py-3 text-sm font-semibold text-primary hover:bg-primary/5"
+                >
+                  <MessageCircle size={18} />
+                  Chat với {product.brand.name || "shop"} để được tư vấn
+                </Link>
+              )}
 
             </div>
           </div>

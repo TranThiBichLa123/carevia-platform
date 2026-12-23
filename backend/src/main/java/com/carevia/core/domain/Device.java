@@ -160,6 +160,13 @@ public class Device extends BaseEntity {
         }
     }
 
+    public void revertSold(int quantity) {
+        int currentSold = this.sold != null ? this.sold : 0;
+        this.sold = Math.max(0, currentSold - quantity);
+        int currentStock = this.stock != null ? this.stock : 0;
+        updateInventory(currentStock + quantity);
+    }
+
     public boolean isAvailable() {
         return this.status == DeviceStatus.AVAILABLE && this.stock > 0;
     }

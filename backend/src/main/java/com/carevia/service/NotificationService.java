@@ -1,14 +1,21 @@
 package com.carevia.service;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import com.carevia.core.domain.*;
+import com.carevia.core.repository.AccountRepository;
 import com.carevia.core.repository.NotificationRepository;
 import com.carevia.shared.dto.PageResponse;
 import com.carevia.shared.dto.response.notification.NotificationResponse;
 import com.carevia.shared.exception.ResourceNotFoundException;
+import com.carevia.shared.exception.UnauthorizedException;
 import com.carevia.shared.constant.NotificationStatus;
 import com.carevia.shared.constant.NotificationType;
 import java.util.stream.Collectors;
@@ -16,10 +23,76 @@ import java.util.stream.Collectors;
 @Service
 public class NotificationService {
 
-    private final NotificationRepository notificationRepository;
+    private static final Logger log = LoggerFactory.getLogger(NotificationService.class);
 
-    public NotificationService(NotificationRepository notificationRepository) {
+    private final NotificationRepository notificationRepository;
+    private final AccountRepository accountRepository;
+    private final ObjectProvider<SimpMessagingTemplate> messagingTemplateProvider;
+
+    public NotificationService(NotificationRepository notificationRepository,
+                               AccountRepository accountRepository,
+                               ObjectProvider<SimpMessagingTemplate> messagingTemplateProvider) {
         this.notificationRepository = notificationRepository;
+        this.accountRepository = accountRepository;
+        this.messagingTemplateProvider = messagingTemplateProvider;
+    }
+
+    /**
+     * UC08: Idempotent, non-blocking real-time notification creation & WebSocket push.
+     * Runs in a separate transaction so notification failures never roll back business operations.
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public NotificationResponse sendRealtimeNotification(
+            Long recipientAccountId,
+            String eventId,
+            String title,
+            String message,
+            NotificationType type,
+            String referenceType,
+            Long referenceId,
+            String targetUrl) {
+        if (recipientAccountId == null) {
+            return null;
+        }
+        if (eventId != null && !eventId.isBlank() && notificationRepository.existsByEventId(eventId)) {
+            return null;
+        }
+        Account recipient = accountRepository.findById(recipientAccountId).orElse(null);
+        if (recipient == null) {
+            return null;
+        }
+        NotificationType effectiveType = type != null ? type : NotificationType.SYSTEM;
+
+        Notification notification = Notification.builder()
+                .account(recipient)
+                .status(NotificationStatus.UNREAD)
+                .title(title)
+                .content(message)
+                .type(effectiveType.name())
+                .notificationType(effectiveType.name())
+                .referenceType(referenceType)
+                .referenceId(referenceId)
+                .targetUrl(targetUrl)
+                .eventId(eventId != null && !eventId.isBlank() ? eventId : null)
+                .deliveryStatus("STORED")
+                .build();
+
+        Notification saved = notificationRepository.save(notification);
+        NotificationResponse response = toResponse(saved);
+
+        SimpMessagingTemplate template = messagingTemplateProvider.getIfAvailable();
+        if (template != null) {
+            try {
+                template.convertAndSend("/topic/notifications/" + recipientAccountId, response);
+                saved.setDeliveryStatus("IN_APP_SENT");
+                notificationRepository.save(saved);
+            } catch (Exception ex) {
+                log.warn("WebSocket notification push failed for account {}: {}", recipientAccountId, ex.getMessage());
+                saved.setDeliveryStatus("IN_APP_FAILED");
+                notificationRepository.save(saved);
+            }
+        }
+        return response;
     }
 
     public void createBookingNotification(Account account, Booking booking, String eventType) {
@@ -157,9 +230,13 @@ public class NotificationService {
     }
 
     @Transactional
-    public NotificationResponse markAsRead(Long notificationId) {
+    public NotificationResponse markAsRead(Long notificationId, Long accountId) {
         Notification notification = notificationRepository.findById(notificationId)
                 .orElseThrow(() -> new ResourceNotFoundException("Notification not found"));
+        if (accountId != null && notification.getAccount() != null
+                && !notification.getAccount().getId().equals(accountId)) {
+            throw new UnauthorizedException("Bạn không có quyền thao tác thông báo này");
+        }
         notification.setStatus(NotificationStatus.READ);
         return toResponse(notification);
     }

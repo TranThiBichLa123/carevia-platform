@@ -5,7 +5,9 @@ import com.carevia.core.domain.Order;
 import com.carevia.core.domain.PaymentTransaction;
 import com.carevia.core.repository.OrderRepository;
 import com.carevia.core.repository.PaymentTransactionRepository;
+import com.carevia.shared.constant.OrderStatus;
 import com.carevia.shared.constant.PaymentMethod;
+import com.carevia.shared.exception.InvalidRequestException;
 import com.carevia.shared.exception.ResourceNotFoundException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -16,12 +18,16 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
+import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestTemplate;
 
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 import java.nio.charset.StandardCharsets;
+import java.text.Normalizer;
 import java.text.SimpleDateFormat;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.*;
 
 @Service
@@ -59,6 +65,14 @@ public class ZaloPayService {
     public ZaloPayOrderData loadOrderData(Long orderId) {
         Order order = orderRepository.findById(orderId)
                 .orElseThrow(() -> new ResourceNotFoundException("Order not found: " + orderId));
+
+        if (order.getStatus() != OrderStatus.PENDING_PAYMENT) {
+            throw new InvalidRequestException("Đơn hàng không ở trạng thái chờ thanh toán");
+        }
+        if (order.getCreatedAt() != null
+                && Duration.between(order.getCreatedAt(), Instant.now()).toHours() >= OrderService.PAYMENT_TIMEOUT_HOURS) {
+            throw new InvalidRequestException("Đơn hàng đã quá thời hạn thanh toán 24 giờ");
+        }
 
         if (order.getTotalAmount() == null) {
             throw new RuntimeException("Order totalAmount is null for orderId=" + orderId);
@@ -267,8 +281,11 @@ public class ZaloPayService {
         int returnCode = Integer.parseInt(body.getOrDefault("return_code", -1).toString());
 
         if (returnCode == 1) {
-            // Payment confirmed — mark order as PAID
+            // Payment confirmed — mark transaction and order as PAID
             String zpTransId = body.getOrDefault("zp_trans_id", "").toString();
+            tx.markSuccess();
+            tx.saveProviderResponse(objectMapper.writeValueAsString(body));
+            paymentTransactionRepository.save(tx);
             orderService.confirmZaloPayPayment(orderId, zpTransId);
             log.info("Order {} confirmed PAID via verify endpoint", orderId);
             return Map.of("status", "PAID", "message", "Payment verified and confirmed");
@@ -331,5 +348,137 @@ public class ZaloPayService {
             result.put("return_message", e.getMessage());
         }
         return result;
+    }
+
+    // ----------------------------------------------------------------
+    // UC12 & UC13: ZaloPay Refund (/v2/refund) & Query Refund (/v2/query_refund)
+    // ----------------------------------------------------------------
+    public record ZaloPayRefundResult(
+            int returnCode,
+            String returnMessage,
+            String refundId,
+            String mRefundId,
+            String rawResponse
+    ) {}
+
+    public String generateMRefundId() {
+        String date = new SimpleDateFormat("yyMMdd").format(new Date());
+        String unique = String.valueOf(1000000000L + Math.abs(new Random().nextLong() % 9000000000L));
+        return date + "_" + config.getAppId() + "_" + unique;
+    }
+
+    private String sanitizeAscii(String text) {
+        if (text == null || text.isBlank()) {
+            return "Carevia hoan tien don hang";
+        }
+        String replaced = text.replace('đ', 'd').replace('Đ', 'D');
+        String normalized = Normalizer.normalize(replaced, Normalizer.Form.NFD)
+                .replaceAll("\\p{InCombiningDiacriticalMarks}+", "");
+        String ascii = normalized.replaceAll("[^\\x20-\\x7E]", "").trim();
+        if (ascii.isBlank()) {
+            return "Carevia hoan tien don hang";
+        }
+        return ascii.substring(0, Math.min(ascii.length(), 100));
+    }
+
+    public ZaloPayRefundResult createZaloPayRefund(String zpTransId, long amount, String description, String mRefundId) {
+        String appId = config.getAppId();
+        long timestamp = System.currentTimeMillis();
+        String safeDesc = sanitizeAscii(description);
+
+        try {
+            // MAC for /v2/refund: app_id|zp_trans_id|amount|description|timestamp (HMAC-SHA256 with key1)
+            String macData = appId + "|" + zpTransId + "|" + amount + "|" + safeDesc + "|" + timestamp;
+            String mac = computeHmac(macData, config.getKey1());
+
+            Map<String, Object> payload = new LinkedHashMap<>();
+            payload.put("m_refund_id", mRefundId);
+            payload.put("app_id", Integer.parseInt(appId));
+            payload.put("zp_trans_id", zpTransId);
+            payload.put("amount", amount);
+            payload.put("timestamp", timestamp);
+            payload.put("description", safeDesc);
+            payload.put("mac", mac);
+
+            HttpHeaders headers = new HttpHeaders();
+            headers.setContentType(MediaType.APPLICATION_JSON);
+            headers.setAccept(List.of(MediaType.APPLICATION_JSON));
+            headers.set(HttpHeaders.USER_AGENT, "CareviaPlatform/1.0");
+            HttpEntity<Map<String, Object>> entity = new HttpEntity<>(payload, headers);
+
+            RestTemplate restTemplate = new RestTemplate();
+            String url = config.getEndpoint() + "/v2/refund";
+            log.info("Calling ZaloPay refund API: POST {} for m_refund_id={}, amount={}", url, mRefundId, amount);
+
+            @SuppressWarnings("unchecked")
+            ResponseEntity<Map<String, Object>> response =
+                    (ResponseEntity<Map<String, Object>>) (ResponseEntity<?>) restTemplate.postForEntity(url, entity, Map.class);
+
+            Map<String, Object> body = response.getBody();
+            if (body == null) {
+                return new ZaloPayRefundResult(3, "ZaloPay returned empty response, pending query", null, mRefundId, "{}");
+            }
+            String rawJson = objectMapper.writeValueAsString(body);
+            int returnCode = Integer.parseInt(body.getOrDefault("return_code", 3).toString());
+            String returnMsg = body.getOrDefault("return_message", "").toString();
+            String subMsg = body.get("sub_return_message") != null ? " [" + body.get("sub_return_message") + "]" : "";
+            String refundId = body.get("refund_id") != null ? body.get("refund_id").toString() : null;
+            log.info("ZaloPay refund response for m_refund_id={}: return_code={}", mRefundId, returnCode);
+            return new ZaloPayRefundResult(returnCode, returnMsg + subMsg, refundId, mRefundId, rawJson);
+        } catch (HttpClientErrorException e) {
+            int statusCode = e.getStatusCode().value();
+            log.error("ZaloPay refund HTTP {} error for m_refund_id={}: {}", statusCode, mRefundId, e.getResponseBodyAsString());
+            String msg = "ZaloPay từ chối kết nối (" + statusCode
+                    + " — IP hoặc app_id sandbox chưa được cấp quyền /v2/refund). Bạn có thể thử lại hoặc chọn Hoàn tiền thủ công.";
+            return new ZaloPayRefundResult(2, msg, null, mRefundId, e.getResponseBodyAsString());
+        } catch (Exception e) {
+            // Network timeout/5xx error -> keep PROCESSING (returnCode = 3) so UC13 can reconcile safely
+            log.error("ZaloPay refund API error for m_refund_id={}: {}", mRefundId, e.getMessage());
+            return new ZaloPayRefundResult(3, "Lỗi kết nối ZaloPay, cần đối soát lại: " + e.getMessage(), null, mRefundId, null);
+        }
+    }
+
+    public ZaloPayRefundResult queryZaloPayRefundStatus(String mRefundId) {
+        String appId = config.getAppId();
+        long timestamp = System.currentTimeMillis();
+
+        try {
+            // MAC for /v2/query_refund: app_id|m_refund_id|timestamp (HMAC-SHA256 with key1)
+            String macData = appId + "|" + mRefundId + "|" + timestamp;
+            String mac = computeHmac(macData, config.getKey1());
+
+            MultiValueMap<String, String> params = new LinkedMultiValueMap<>();
+            params.add("app_id", appId);
+            params.add("m_refund_id", mRefundId);
+            params.add("timestamp", String.valueOf(timestamp));
+            params.add("mac", mac);
+
+            HttpHeaders headers = new HttpHeaders();
+            headers.setContentType(MediaType.APPLICATION_FORM_URLENCODED);
+            HttpEntity<MultiValueMap<String, String>> entity = new HttpEntity<>(params, headers);
+
+            RestTemplate restTemplate = new RestTemplate();
+            String url = config.getEndpoint() + "/v2/query_refund";
+            log.info("Calling ZaloPay query_refund API: POST {} for m_refund_id={}", url, mRefundId);
+
+            @SuppressWarnings("unchecked")
+            ResponseEntity<Map<String, Object>> response =
+                    (ResponseEntity<Map<String, Object>>) (ResponseEntity<?>) restTemplate.postForEntity(url, entity, Map.class);
+
+            Map<String, Object> body = response.getBody();
+            if (body == null) {
+                return new ZaloPayRefundResult(3, "ZaloPay returned empty response", null, mRefundId, "{}");
+            }
+            String rawJson = objectMapper.writeValueAsString(body);
+            int returnCode = Integer.parseInt(body.getOrDefault("return_code", 3).toString());
+            String returnMsg = body.getOrDefault("return_message", "").toString();
+            String subMsg = body.get("sub_return_message") != null ? " [" + body.get("sub_return_message") + "]" : "";
+            String refundId = body.get("refund_id") != null ? body.get("refund_id").toString() : null;
+            log.info("ZaloPay query_refund response for m_refund_id={}: return_code={}", mRefundId, returnCode);
+            return new ZaloPayRefundResult(returnCode, returnMsg + subMsg, refundId, mRefundId, rawJson);
+        } catch (Exception e) {
+            log.error("ZaloPay query_refund API error for m_refund_id={}: {}", mRefundId, e.getMessage());
+            return new ZaloPayRefundResult(3, "Lỗi kết nối khi đối soát ZaloPay: " + e.getMessage(), null, mRefundId, null);
+        }
     }
 }

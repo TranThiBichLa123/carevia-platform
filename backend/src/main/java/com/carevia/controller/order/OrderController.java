@@ -3,6 +3,8 @@ package com.carevia.controller.order;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.web.PageableDefault;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import com.carevia.service.OrderService;
@@ -48,7 +50,8 @@ public class OrderController {
     @GetMapping("/my")
     @Authenticated
     @Operation(summary = "Get current user's orders")
-    public ResponseEntity<?> getMyOrders(Pageable pageable) {
+    public ResponseEntity<?> getMyOrders(
+            @PageableDefault(size = 20, sort = "createdAt", direction = Sort.Direction.DESC) Pageable pageable) {
         Long accountId = SecurityUtils.getCurrentUserId()
                 .orElseThrow(() -> new UnauthorizedException("Authentication required"));
         return ResponseEntity.ok(orderService.getOrdersByAccount(accountId, pageable));
@@ -83,10 +86,23 @@ public class OrderController {
     @Operation(summary = "Cancel an order (User)")
     public ResponseEntity<?> cancelOrder(
             @PathVariable Long id,
-            @RequestParam(required = false, defaultValue = "") String reason) {
+            @RequestParam(required = false, defaultValue = "") String reason,
+            @RequestParam(required = false, defaultValue = "") String bankName,
+            @RequestParam(required = false, defaultValue = "") String bankAccountNumber,
+            @RequestParam(required = false, defaultValue = "") String bankAccountHolder) {
         Long accountId = SecurityUtils.getCurrentUserId()
                 .orElseThrow(() -> new UnauthorizedException("Authentication required"));
-        return ResponseEntity.ok(orderService.cancelOrderByUser(id, accountId, reason));
+        return ResponseEntity.ok(orderService.cancelOrderByUser(
+                id, accountId, reason, bankName, bankAccountNumber, bankAccountHolder));
+    }
+
+    @PutMapping("/{id}/confirm-received")
+    @Authenticated
+    @Operation(summary = "Confirm order received (User)")
+    public ResponseEntity<?> confirmOrderReceived(@PathVariable Long id) {
+        Long accountId = SecurityUtils.getCurrentUserId()
+                .orElseThrow(() -> new UnauthorizedException("Authentication required"));
+        return ResponseEntity.ok(orderService.confirmOrderReceivedByUser(id, accountId));
     }
 
     // Staff/Admin endpoints

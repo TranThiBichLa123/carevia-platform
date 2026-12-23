@@ -96,7 +96,11 @@ export default function AdminStatisticsPage() {
 
 	const activeUsers = accounts.filter((account) => account.status === "ACTIVE").length;
 	const totalRevenue = orders
-		.filter((order) => order.status === "COMPLETED" || order.status === "PAID" || order.status === "PROCESSING")
+		.filter(
+			(order) =>
+				(order.status === "COMPLETED" || order.status === "PAID" || order.status === "PROCESSING") &&
+				order.refundStatus !== "SUCCESS"
+		)
 		.reduce((sum, order) => sum + order.totalAmount, 0);
 	const completedBookings = bookings.filter((booking) => booking.status === "COMPLETED").length;
 	const pendingApprovals = accounts.filter(

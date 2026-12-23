@@ -1,6 +1,14 @@
 import { Stack } from "expo-router"
+import { useEffect } from "react"
+import { useSession } from "@/lib/store"
 
-export default function AuthLayout() {
+export default function RootLayout() {
+  const hydrate = useSession((state) => state.hydrate)
+
+  useEffect(() => {
+    void hydrate()
+  }, [hydrate])
+
   return (
     <Stack
       screenOptions={{

@@ -1,14 +1,14 @@
 "use client";
 
 import { Canvas, useFrame } from "@react-three/fiber";
-import { Environment, useGLTF } from "@react-three/drei";
+import { useGLTF } from "@react-three/drei";
 import { Suspense, useRef } from "react";
-import * as THREE from "three";
+import type { Group } from "three";
 
 function Model() {
     const { scene } = useGLTF("/models/mascot10.glb");
 
-    const modelRef = useRef<THREE.Group>(null);
+    const modelRef = useRef<Group>(null);
 
     useFrame((state) => {
         if (!modelRef.current) return;
@@ -51,16 +51,20 @@ export default function Mascot3D({
                     antialias: true,
                 }}
             >
-                <ambientLight intensity={2} />
+                <ambientLight intensity={1.8} />
+                <hemisphereLight args={["#ffffff", "#d8e6ff", 1.2]} />
 
                 <directionalLight
                     position={[3, 5, 5]}
-                    intensity={3}
+                    intensity={2.5}
+                />
+                <directionalLight
+                    position={[-4, 2, -3]}
+                    intensity={1.2}
                 />
 
                 <Suspense fallback={null}>
                     <Model />
-                    <Environment preset="studio" />
                 </Suspense>
             </Canvas>
         </div>

@@ -52,7 +52,9 @@ public class NotificationController {
     @Authenticated
     @Operation(summary = "Mark notification as read")
     public ResponseEntity<?> markAsRead(@PathVariable Long id) {
-        return ResponseEntity.ok(notificationService.markAsRead(id));
+        Long accountId = SecurityUtils.getCurrentUserId()
+                .orElseThrow(() -> new UnauthorizedException("Authentication required"));
+        return ResponseEntity.ok(notificationService.markAsRead(id, accountId));
     }
 
     @PutMapping("/read-all")

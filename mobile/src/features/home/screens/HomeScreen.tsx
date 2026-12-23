@@ -1,36 +1,79 @@
 import { Ionicons } from "@expo/vector-icons"
 import { router } from "expo-router"
 import {
+  ActivityIndicator,
   Image,
   Pressable,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
   View,
 } from "react-native"
 import { SafeAreaView } from "react-native-safe-area-context"
-import DeviceCard from "@/features/devices/components/DeviceCard"
-import { devices } from "@/features/devices/device.mock"
+import RemoteImage from "@/components/ui/RemoteImage"
 import { assets } from "@/constants/assets"
 import { colors, radius, spacing, typography } from "@/constants/theme"
+import DeviceCard from "@/features/devices/components/DeviceCard"
+import { useApi } from "@/hooks/useApi"
+import { useSession } from "@/lib/store"
+import { deviceApi } from "@/services/api/catalog.api"
 
 const quickLinks = [
-  { label: "Đặt lịch trải nghiệm", icon: "calendar-outline" },
-  { label: "Mua theo loại da", icon: "sparkles-outline" },
-  { label: "Hỗ trợ khách hàng", icon: "chatbubble-ellipses-outline" },
+  { label: "Đặt lịch trải nghiệm", icon: "calendar-outline", key: "booking" },
+  { label: "Mua theo loại da", icon: "sparkles-outline", key: "skin" },
+  { label: "Hỗ trợ khách hàng", icon: "chatbubble-ellipses-outline", key: "support" },
 ] as const
 
 export default function HomeScreen() {
+  const user = useSession((state) => state.user)
+  const unreadCount = useSession((state) => state.unreadCount)
+  const cartCount = useSession((state) => state.cartCount)
+  const refreshCounters = useSession((state) => state.refreshCounters)
+
+  const { data, loading, refreshing, refresh, error } = useApi(async () => {
+    void refreshCounters()
+    const [popular, categories, brands] = await Promise.all([
+      deviceApi.popular(8),
+      deviceApi.categories().catch(() => []),
+      deviceApi.featuredBrands().catch(() => []),
+    ])
+    return { popular, categories, brands }
+  })
+
+  function onQuickLink(key: (typeof quickLinks)[number]["key"]) {
+    if (key === "booking") router.push("/(client)/(tabs)/explore")
+    else if (key === "support") router.push("/(client)/(tabs)/messages")
+    else
+      router.push({
+        pathname: "/(client)/devices",
+        params: user?.skinType
+          ? { skinType: user.skinType, title: `Phù hợp da ${user.skinType}` }
+          : { title: "Mua theo loại da" },
+      })
+  }
+
   return (
     <SafeAreaView edges={["top"]} style={styles.safeArea}>
       <ScrollView
         contentContainerStyle={styles.content}
+        refreshControl={
+          <RefreshControl
+            colors={[colors.primary]}
+            onRefresh={refresh}
+            refreshing={refreshing}
+          />
+        }
         showsVerticalScrollIndicator={false}
       >
         <View style={styles.header}>
-          <View>
-            <Text style={styles.hello}>Chào mừng trở lại</Text>
-            <Text style={styles.name}>Bích La</Text>
+          <View style={styles.headerCopy}>
+            <Text style={styles.hello}>
+              {user ? "Chào mừng trở lại" : "Xin chào"}
+            </Text>
+            <Text numberOfLines={1} style={styles.name}>
+              {user?.fullName || user?.username || "Khách của CareVia"}
+            </Text>
           </View>
           <View style={styles.headerActions}>
             <HeaderButton
@@ -38,17 +81,22 @@ export default function HomeScreen() {
               onPress={() => router.push("/(client)/wishlist")}
             />
             <HeaderButton
+              badge={unreadCount}
               icon="notifications-outline"
               onPress={() => router.push("/(client)/notifications")}
             />
             <HeaderButton
+              badge={cartCount}
               icon="bag-outline"
               onPress={() => router.push("/(client)/cart")}
             />
           </View>
         </View>
 
-        <Pressable style={styles.search}>
+        <Pressable
+          onPress={() => router.push({ pathname: "/(client)/devices", params: { focus: "1" } })}
+          style={styles.search}
+        >
           <Ionicons color={colors.mutedForeground} name="search" size={20} />
           <Text style={styles.searchText}>Tìm thiết bị chăm sóc da...</Text>
         </Pressable>
@@ -57,7 +105,7 @@ export default function HomeScreen() {
           <Image source={assets.homeHero} style={styles.heroImage} />
           <View style={styles.heroOverlay} />
           <View style={styles.heroCopy}>
-            <Text style={styles.heroEyebrow}>TRẢI NGHIỆM MIỄN PHÍ</Text>
+            <Text style={styles.heroEyebrow}>TRẢI NGHIỆM TRƯỚC KHI MUA</Text>
             <Text style={styles.heroTitle}>
               Tìm thiết bị phù hợp với làn da
             </Text>
@@ -72,14 +120,10 @@ export default function HomeScreen() {
 
         <SectionTitle title="Truy cập nhanh" />
         <View style={styles.quickGrid}>
-          {quickLinks.map((item, index) => (
+          {quickLinks.map((item) => (
             <Pressable
-              key={item.label}
-              onPress={() =>
-                index === 0
-                  ? router.push("/(client)/(tabs)/explore")
-                  : undefined
-              }
+              key={item.key}
+              onPress={() => onQuickLink(item.key)}
               style={styles.quickItem}
             >
               <View style={styles.quickIcon}>
@@ -90,38 +134,124 @@ export default function HomeScreen() {
           ))}
         </View>
 
+        {Array.isArray(data?.categories) && data.categories.length > 0 ? (
+          <>
+            <SectionTitle
+              action="Tất cả"
+              onPress={() => router.push("/(client)/devices")}
+              title="Danh mục"
+            />
+            <ScrollView
+              contentContainerStyle={styles.chipRow}
+              horizontal
+              showsHorizontalScrollIndicator={false}
+            >
+              {data.categories.map((category) => (
+                <Pressable
+                  key={category.id}
+                  onPress={() =>
+                    router.push({
+                      pathname: "/(client)/devices",
+                      params: { categoryId: category.id, title: category.name },
+                    })
+                  }
+                  style={styles.categoryChip}
+                >
+                  <Ionicons color={colors.primary} name="sparkles-outline" size={16} />
+                  <Text style={styles.categoryText}>{category.name}</Text>
+                </Pressable>
+              ))}
+            </ScrollView>
+          </>
+        ) : null}
+
         <SectionTitle
           action="Xem tất cả"
-          onPress={() => router.push("/(client)/(tabs)/explore")}
+          onPress={() => router.push("/(client)/devices")}
           title="Gợi ý cho bạn"
         />
-        <ScrollView
-          contentContainerStyle={styles.horizontal}
-          horizontal
-          showsHorizontalScrollIndicator={false}
-        >
-          {devices.map((device) => (
-            <DeviceCard compact device={device} key={device.id} />
-          ))}
-        </ScrollView>
+        {loading ? (
+          <ActivityIndicator color={colors.primary} style={styles.loader} />
+        ) : error ? (
+          <Pressable onPress={refresh} style={styles.errorBox}>
+            <Ionicons color={colors.danger} name="cloud-offline-outline" size={20} />
+            <Text style={styles.errorText}>{error} Nhấn để thử lại.</Text>
+          </Pressable>
+        ) : (
+          <ScrollView
+            contentContainerStyle={styles.horizontal}
+            horizontal
+            showsHorizontalScrollIndicator={false}
+          >
+            {Array.isArray(data?.popular) &&
+              data.popular.map((device) => (
+                <DeviceCard compact device={device} key={device.id} />
+              ))}
+          </ScrollView>
+        )}
 
-        <View style={styles.careBanner}>
+        {Array.isArray(data?.brands) && data.brands.length > 0 ? (
+          <>
+            <SectionTitle title="Thương hiệu nổi bật" />
+            <ScrollView
+              contentContainerStyle={styles.chipRow}
+              horizontal
+              showsHorizontalScrollIndicator={false}
+            >
+              {data.brands.map((brand) => (
+                <Pressable
+                  key={brand.id}
+                  onPress={() =>
+                    router.push({
+                      pathname: "/(client)/devices",
+                      params: { brandId: brand.id, title: brand.name },
+                    })
+                  }
+                  style={styles.brandCard}
+                >
+                  <RemoteImage style={styles.brandLogo} uri={brand.image} />
+                  <Text numberOfLines={1} style={styles.brandName}>
+                    {brand.name}
+                  </Text>
+                  {brand.maxDiscountPercentage ? (
+                    <Text style={styles.brandDeal}>
+                      Giảm đến {Math.round(brand.maxDiscountPercentage)}%
+                    </Text>
+                  ) : null}
+                </Pressable>
+              ))}
+            </ScrollView>
+          </>
+        ) : null}
+
+        <Pressable
+          onPress={() => router.push("/(client)/ai-assistant")}
+          style={styles.careBanner}
+        >
           <View style={styles.careCopy}>
             <Text style={styles.careEyebrow}>CARE VIA AI</Text>
             <Text style={styles.careTitle}>
               Chưa biết thiết bị nào phù hợp?
             </Text>
             <Text style={styles.careText}>
-              Trả lời vài câu hỏi để nhận gợi ý cá nhân hóa.
+              Trò chuyện với trợ lý AI để nhận gợi ý cá nhân hóa.
             </Text>
           </View>
           <View style={styles.careIcon}>
             <Ionicons color={colors.background} name="sparkles" size={28} />
           </View>
-        </View>
+        </Pressable>
 
         <SectionTitle title="Giải pháp cho từng vấn đề da" />
-        <View style={styles.solution}>
+        <Pressable
+          onPress={() =>
+            router.push({
+              pathname: "/(client)/devices",
+              params: { search: "lão hóa", title: "Chống lão hóa" },
+            })
+          }
+          style={styles.solution}
+        >
           <Image source={assets.homeFeature} style={styles.solutionImage} />
           <View style={styles.solutionCopy}>
             <Text style={styles.solutionTitle}>Chống lão hóa</Text>
@@ -129,7 +259,7 @@ export default function HomeScreen() {
               Công nghệ chăm sóc chuyên sâu, an toàn tại nhà.
             </Text>
           </View>
-        </View>
+        </Pressable>
       </ScrollView>
     </SafeAreaView>
   )
@@ -138,13 +268,20 @@ export default function HomeScreen() {
 function HeaderButton({
   icon,
   onPress,
+  badge = 0,
 }: {
   icon: keyof typeof Ionicons.glyphMap
   onPress: () => void
+  badge?: number
 }) {
   return (
     <Pressable onPress={onPress} style={styles.headerButton}>
       <Ionicons color={colors.staffPrimary} name={icon} size={20} />
+      {badge > 0 ? (
+        <View style={styles.badge}>
+          <Text style={styles.badgeText}>{badge > 99 ? "99+" : badge}</Text>
+        </View>
+      ) : null}
     </Pressable>
   )
 }
@@ -179,6 +316,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "space-between",
   },
+  headerCopy: { flex: 1, marginRight: spacing.md },
   hello: { color: colors.mutedForeground, fontSize: 12 },
   name: {
     marginTop: 2,
@@ -251,6 +389,58 @@ const styles = StyleSheet.create({
     backgroundColor: colors.primary,
   },
   heroButtonText: { color: colors.background, fontSize: 12, fontWeight: "800" },
+  badge: {
+    position: "absolute",
+    top: -4,
+    right: -4,
+    minWidth: 18,
+    height: 18,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 4,
+    borderRadius: radius.pill,
+    backgroundColor: colors.danger,
+  },
+  badgeText: { color: colors.background, fontSize: 10, fontWeight: "900" },
+  loader: { marginVertical: spacing.xxl },
+  errorBox: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.sm,
+    padding: spacing.lg,
+    borderRadius: radius.md,
+    backgroundColor: "#fff1f2",
+  },
+  errorText: { flex: 1, color: colors.danger, fontSize: 12, lineHeight: 18 },
+  chipRow: { gap: spacing.sm, paddingBottom: spacing.xs },
+  categoryChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.xs,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: 10,
+    borderRadius: radius.pill,
+    backgroundColor: colors.primaryLight,
+  },
+  categoryText: { color: colors.staffPrimary, fontSize: 13, fontWeight: "700" },
+  brandCard: {
+    width: 120,
+    alignItems: "center",
+    gap: spacing.xs,
+    padding: spacing.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radius.lg,
+    backgroundColor: colors.background,
+  },
+  brandLogo: {
+    width: 56,
+    height: 56,
+    borderRadius: radius.pill,
+    backgroundColor: colors.muted,
+  },
+  brandName: { color: colors.staffPrimary, fontSize: 13, fontWeight: "800" },
+  brandDeal: { color: colors.danger, fontSize: 10, fontWeight: "700" },
   sectionHeader: {
     marginTop: spacing.xxl,
     marginBottom: spacing.md,

@@ -1,7 +1,9 @@
 import { Ionicons } from "@expo/vector-icons"
 import { router } from "expo-router"
-import { useState } from "react"
+import AsyncStorage from "@react-native-async-storage/async-storage"
+import { useEffect, useState } from "react"
 import {
+  Alert,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -12,7 +14,11 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context"
 import ScreenHeader from "@/components/layout/ScreenHeader"
 import Card from "@/components/ui/Card"
+import { ENV } from "@/config/env"
 import { colors, radius, spacing } from "@/constants/theme"
+import { useSession } from "@/lib/store"
+
+const SETTINGS_KEY = "carevia_notification_settings"
 
 const notificationSettings = [
   ["Thông báo qua Email", "Nhận thông báo qua email", true],
@@ -25,11 +31,45 @@ const notificationSettings = [
 ] as const
 
 export default function SettingsScreen() {
+  const user = useSession((state) => state.user)
+  const authenticated = useSession((state) => state.status === "authenticated")
+  const signOut = useSession((state) => state.signOut)
   const [enabled, setEnabled] = useState<Record<string, boolean>>(
     Object.fromEntries(
       notificationSettings.map(([title, , value]) => [title, value]),
     ),
   )
+
+  // Tùy chọn thông báo lưu trên máy (backend chưa có API cấu hình kênh thông báo)
+  useEffect(() => {
+    AsyncStorage.getItem(SETTINGS_KEY)
+      .then((raw) => {
+        if (raw) setEnabled((current) => ({ ...current, ...JSON.parse(raw) }))
+      })
+      .catch(() => undefined)
+  }, [])
+
+  function toggle(title: string, value: boolean) {
+    setEnabled((current) => {
+      const next = { ...current, [title]: value }
+      AsyncStorage.setItem(SETTINGS_KEY, JSON.stringify(next)).catch(() => undefined)
+      return next
+    })
+  }
+
+  function logout() {
+    Alert.alert("Đăng xuất?", "Bạn sẽ cần đăng nhập lại để tiếp tục sử dụng CareVia.", [
+      { text: "Hủy", style: "cancel" },
+      {
+        text: "Đăng xuất",
+        style: "destructive",
+        onPress: async () => {
+          await signOut()
+          router.replace("/(auth)/welcome")
+        },
+      },
+    ])
+  }
 
   return (
     <SafeAreaView edges={["top"]} style={styles.safeArea}>
@@ -50,15 +90,27 @@ export default function SettingsScreen() {
           />
           <SettingRow
             icon="mail-outline"
-            subtitle="bichla12005@gmail.com"
+            subtitle={user?.email ?? "Chưa đăng nhập"}
             title="Email"
-            trailing="Đã xác minh"
+            trailing={user?.status === "ACTIVE" ? "Đã xác minh" : authenticated ? "Đang hoạt động" : "—"}
           />
           <SettingRow
-            icon="lock-closed-outline"
-            subtitle="Bảo vệ tài khoản bằng xác thực hai bước"
-            title="Xác thực 2 lớp"
-            trailing="Sắp ra mắt"
+            icon="key-outline"
+            onPress={() =>
+              authenticated
+                ? router.push("/(client)/change-password")
+                : router.push("/(auth)/login")
+            }
+            subtitle="Cập nhật mật khẩu đăng nhập"
+            title="Đổi mật khẩu"
+            trailing="Thay đổi"
+          />
+          <SettingRow
+            icon="location-outline"
+            onPress={() => router.push("/(client)/addresses")}
+            subtitle="Quản lý địa chỉ giao hàng"
+            title="Sổ địa chỉ"
+            trailing={`${user?.addresses?.length ?? 0} địa chỉ`}
           />
         </Card>
 
@@ -81,9 +133,7 @@ export default function SettingsScreen() {
                 <Text style={styles.rowSubtitle}>{subtitle}</Text>
               </View>
               <Switch
-                onValueChange={(value) =>
-                  setEnabled((current) => ({ ...current, [title]: value }))
-                }
+                onValueChange={(value) => toggle(title, value)}
                 thumbColor={colors.background}
                 trackColor={{ false: colors.border, true: colors.primary }}
                 value={enabled[title]}
@@ -106,8 +156,15 @@ export default function SettingsScreen() {
             title="Tiền tệ"
             trailing="VND"
           />
+          <SettingRow
+            icon="server-outline"
+            subtitle={ENV.API_URL}
+            title="Máy chủ"
+            trailing="API"
+          />
         </Card>
 
+        {authenticated ? (
         <View style={styles.danger}>
           <View style={styles.dangerHeading}>
             <Ionicons color={colors.danger} name="warning-outline" size={20} />
@@ -117,14 +174,12 @@ export default function SettingsScreen() {
           <Text style={styles.dangerText}>
             Bạn sẽ cần đăng nhập lại để tiếp tục sử dụng CareVia.
           </Text>
-          <Pressable
-            onPress={() => router.replace("/(auth)/welcome")}
-            style={styles.logout}
-          >
+          <Pressable onPress={logout} style={styles.logout}>
             <Ionicons color={colors.danger} name="log-out-outline" size={18} />
             <Text style={styles.logoutText}>Đăng xuất</Text>
           </Pressable>
         </View>
+        ) : null}
       </ScrollView>
     </SafeAreaView>
   )
@@ -150,14 +205,16 @@ function SettingRow({
   title,
   subtitle,
   trailing,
+  onPress,
 }: {
   icon: keyof typeof Ionicons.glyphMap
   title: string
   subtitle: string
   trailing: string
+  onPress?: () => void
 }) {
   return (
-    <View style={styles.toggleRow}>
+    <Pressable disabled={!onPress} onPress={onPress} style={styles.toggleRow}>
       <View style={styles.toggleIcon}>
         <Ionicons color={colors.primary} name={icon} size={18} />
       </View>
@@ -168,7 +225,7 @@ function SettingRow({
       <View style={styles.trailing}>
         <Text style={styles.trailingText}>{trailing}</Text>
       </View>
-    </View>
+    </Pressable>
   )
 }
 

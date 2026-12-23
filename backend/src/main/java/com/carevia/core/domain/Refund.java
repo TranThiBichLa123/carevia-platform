@@ -3,6 +3,7 @@ package com.carevia.core.domain;
 import jakarta.persistence.*;
 import lombok.*;
 import com.carevia.shared.constant.RefundStatus;
+import com.carevia.shared.constant.ReturnProgressStep;
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -64,6 +65,40 @@ public class Refund {
 
     @Column(name = "processed_at")
     private Instant processedAt;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "return_progress", length = 40)
+    private ReturnProgressStep returnProgress;
+
+    @Column(name = "refunded_amount", precision = 12, scale = 2)
+    private BigDecimal refundedAmount;
+
+    @Column(name = "provider_response", columnDefinition = "TEXT")
+    private String providerResponse;
+
+    @Column(name = "review_instruction", columnDefinition = "TEXT")
+    private String reviewInstruction;
+
+    @Column(name = "internal_note", columnDefinition = "TEXT")
+    private String internalNote;
+
+    @Column(name = "policy_applied", length = 100)
+    private String policyApplied;
+
+    @Column(name = "voucher_handled")
+    private Boolean voucherHandled;
+
+    @Column(name = "bank_name", length = 120)
+    private String bankName;
+
+    @Column(name = "bank_account_number", length = 60)
+    private String bankAccountNumber;
+
+    @Column(name = "bank_account_holder", length = 150)
+    private String bankAccountHolder;
+
+    @Column(name = "version")
+    private Long version;
 
     public void approve(Account admin) {
         this.status = RefundStatus.APPROVED;

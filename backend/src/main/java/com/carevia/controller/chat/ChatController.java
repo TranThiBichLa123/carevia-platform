@@ -112,6 +112,13 @@ public class ChatController {
         return chatService.createCannedReply(request);
     }
 
+    @PutMapping("/canned-replies/{replyId}")
+    public CannedReplyResponse updateCannedReply(
+            @PathVariable Long replyId,
+            @Valid @RequestBody CannedReplyRequest request) {
+        return chatService.updateCannedReply(replyId, request);
+    }
+
     @DeleteMapping("/canned-replies/{replyId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void deleteCannedReply(@PathVariable Long replyId) {

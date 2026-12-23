@@ -23,6 +23,7 @@ import {
   needsPaymentUpdate,
 } from "@/lib/paymentUtils";
 import { verifyZaloPayPayment } from "@/lib/zaloPayApi";
+import { capturePayPalOrder } from "@/lib/payPalApi";
 import PriceFormatter from "@/components/common/PriceFormatter";
 import Cookies from "js-cookie";
 import Container from "@/components/common/Container";
@@ -39,7 +40,10 @@ const SuccessPageClient = () => {
   const orderId = searchParams.get("orderId");
   const sessionId = searchParams.get("session_id"); // Stripe adds this parameter
   const appTransId = searchParams.get("apptransid"); // ZaloPay adds this on redirect
-  const isZaloPay = !!appTransId && !sessionId;
+  const provider = searchParams.get("provider");
+  const paypalToken = searchParams.get("token"); // PayPal appends ?token=<orderId> on return
+  const isPayPal = provider === "paypal" && !!paypalToken;
+  const isZaloPay = !!appTransId && !sessionId && !isPayPal;
 
   // Verify authentication on component mount
   useEffect(() => {
@@ -92,8 +96,23 @@ const SuccessPageClient = () => {
           setOrder(orderData);
           console.log("Success: Order fetched:", orderData);
 
-          // ZaloPay: actively verify payment via backend (avoids callback-not-reachable issue)
-          if (isZaloPay && orderData.status !== "PAID" && !statusUpdated) {
+          // PayPal: capture approved order on redirect
+          if (isPayPal && paypalToken && orderData.status !== "PAID" && !statusUpdated) {
+            try {
+              const captureResult = await capturePayPalOrder(orderId, paypalToken, token);
+              if (captureResult.status === "PAID") {
+                const updatedOrder = await getOrderById(orderId, token);
+                if (updatedOrder) setOrder(updatedOrder);
+                setStatusUpdated(true);
+                toast.success("Thanh toán PayPal thành công! Đơn hàng đã được xác nhận.");
+              } else {
+                toast.error(captureResult.message || "Thanh toán PayPal chưa hoàn tất.");
+              }
+            } catch (error) {
+              console.error("Success: PayPal capture error:", error);
+              toast.error(error instanceof Error ? error.message : "Xác nhận thanh toán PayPal thất bại.");
+            }
+          } else if (isZaloPay && orderData.status !== "PAID" && !statusUpdated) {
             console.log("Success: ZaloPay redirect detected, verifying payment...");
             try {
               const verifyResult = await verifyZaloPayPayment(orderId, token);
@@ -156,7 +175,7 @@ const SuccessPageClient = () => {
     };
 
     fetchOrder();
-  }, [orderId, auth_token, router, authLoading, sessionId, statusUpdated, isZaloPay]);
+  }, [orderId, auth_token, router, authLoading, sessionId, statusUpdated, isZaloPay, isPayPal, paypalToken]);
 
   useEffect(() => {
     // Show success toast when loading completes

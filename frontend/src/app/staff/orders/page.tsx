@@ -34,6 +34,12 @@ import {
     formatDateTime,
     getBackofficeErrorMessage,
 } from "@/lib/backofficeUtils";
+import {
+    getOrderDeadlineInfo,
+    formatOrderDeadlineRemaining,
+    PAID_SHIPPING_TIMEOUT_DAYS,
+    SHIPPING_AUTO_COMPLETE_DAYS,
+} from "@/lib/orderApi";
 
 type OrderFilter = "ALL" | BackofficeOrderStatus;
 
@@ -266,6 +272,12 @@ export default function StaffOrdersPage() {
                                     <TableBody>
                                         {filteredOrders.map((order) => {
                                             const isUpdating = updatingId === order.id;
+                                            const shippingDeadline = order.status === "PAID"
+                                                ? getOrderDeadlineInfo(order.shippingDeadlineAt, order.paidAt || order.updatedAt || order.createdAt, PAID_SHIPPING_TIMEOUT_DAYS)
+                                                : null;
+                                            const autoCompleteDeadline = order.status === "PROCESSING"
+                                                ? getOrderDeadlineInfo(order.autoCompleteAt, order.shippedAt || order.updatedAt || order.createdAt, SHIPPING_AUTO_COMPLETE_DAYS)
+                                                : null;
                                             return (
                                                 <TableRow
                                                     key={order.id}
@@ -302,12 +314,35 @@ export default function StaffOrdersPage() {
 
                                                     {/* Trạng thái - Dạng nhãn phẳng, không bo tròn góc */}
                                                     <TableCell className="py-4 align-middle">
-                                                        <Badge
-                                                            variant={ORDER_VARIANTS[order.status]}
-                                                            className="rounded-lg px-2.5 py-1 text-[10px]  font-vietnam font-bold uppercase border-none tracking-wider"
-                                                        >
-                                                            {ORDER_LABELS[order.status]}
-                                                        </Badge>
+                                                        <div className="flex flex-col items-start gap-1">
+                                                            <Badge
+                                                                variant={ORDER_VARIANTS[order.status]}
+                                                                className="rounded-lg px-2.5 py-1 text-[10px]  font-vietnam font-bold uppercase border-none tracking-wider"
+                                                            >
+                                                                {ORDER_LABELS[order.status]}
+                                                            </Badge>
+                                                            {order.refundStatus && (
+                                                                <span className="inline-flex items-center rounded px-2 py-0.5 text-[10px] font-semibold bg-amber-50 text-amber-700 border border-amber-200">
+                                                                    Hoàn tiền: {order.refundStatus}
+                                                                </span>
+                                                            )}
+                                                            {shippingDeadline && (
+                                                                <span className={`inline-flex items-center rounded px-2 py-0.5 text-[10px] font-semibold border ${shippingDeadline.expired || shippingDeadline.daysLeft <= 1 ? "bg-red-50 text-red-700 border-red-200" : shippingDeadline.daysLeft <= 2 ? "bg-amber-50 text-amber-700 border-amber-200" : "bg-blue-50 text-blue-700 border-blue-200"}`}>
+                                                                    {shippingDeadline.expired
+                                                                        ? "⚠️ Quá hạn giao 7 ngày"
+                                                                        : shippingDeadline.daysLeft <= 1
+                                                                            ? `⚠️ Sắp quá hạn hủy: còn ${formatOrderDeadlineRemaining(shippingDeadline)}`
+                                                                            : `Hạn giao: còn ${formatOrderDeadlineRemaining(shippingDeadline)}`}
+                                                                </span>
+                                                            )}
+                                                            {autoCompleteDeadline && (
+                                                                <span className="inline-flex items-center rounded px-2 py-0.5 text-[10px] font-semibold bg-purple-50 text-purple-700 border border-purple-200">
+                                                                    {autoCompleteDeadline.expired
+                                                                        ? "Đang tự hoàn tất"
+                                                                        : `Tự hoàn tất sau ${formatOrderDeadlineRemaining(autoCompleteDeadline)}`}
+                                                                </span>
+                                                            )}
+                                                        </div>
                                                     </TableCell>
 
                                                     {/* Tạo lúc */}

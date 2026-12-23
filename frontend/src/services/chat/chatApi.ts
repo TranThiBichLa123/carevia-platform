@@ -52,6 +52,8 @@ export interface VoucherCard {
   minOrderValue: number | null;
   maxDiscount: number | null;
   endDate: string;
+  /** Tên sản phẩm áp dụng; null = voucher toàn sàn */
+  applicableDeviceName?: string | null;
   valid: boolean;
 }
 
@@ -93,6 +95,27 @@ export interface ProductSearchFilter {
   categoryId?: number;
   inStockOnly?: boolean;
 }
+
+/** Lấy thông báo lỗi backend trả về ({ message }) để hiển thị cho người dùng */
+export const getChatErrorMessage = (error: unknown, fallback: string): string => {
+  const message = (error as { response?: { data?: { message?: unknown } } })?.response?.data
+    ?.message;
+  return typeof message === "string" && message.trim() && message.length <= 200
+    ? message
+    : fallback;
+};
+
+/** Nội dung xem trước của tin nhắn ở danh sách hội thoại */
+export const messagePreview = (
+  message: ChatMessage,
+  fallback: string | null = null
+): string | null => {
+  if (message.content) return message.content;
+  if (message.products?.length) return `🛍️ Đã gửi ${message.products.length} sản phẩm`;
+  if (message.order) return `📦 Đơn hàng ${message.order.orderCode}`;
+  if (message.voucher) return `🎟️ Voucher ${message.voucher.code}`;
+  return fallback;
+};
 
 export const chatApi = {
   async getConversations(status?: ConversationStatus): Promise<ChatConversation[]> {
@@ -221,6 +244,18 @@ export const chatApi = {
 
   async createCannedReply(title: string, content: string): Promise<CannedReply> {
     const response = await apiClient.post("/chat/canned-replies", { title, content });
+    return response.data;
+  },
+
+  async updateCannedReply(
+    replyId: number,
+    title: string,
+    content: string
+  ): Promise<CannedReply> {
+    const response = await apiClient.put(`/chat/canned-replies/${replyId}`, {
+      title,
+      content,
+    });
     return response.data;
   },
 

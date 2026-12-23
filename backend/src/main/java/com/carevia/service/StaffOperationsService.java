@@ -10,10 +10,12 @@ import com.carevia.core.repository.BookingRepository;
 import com.carevia.core.repository.DeviceRepository;
 import com.carevia.core.repository.InventoryTransactionRepository;
 import com.carevia.core.repository.OrderRepository;
+import com.carevia.core.repository.RefundRepository;
 import com.carevia.core.repository.VoucherRepository;
 import com.carevia.shared.constant.BookingStatus;
 import com.carevia.shared.constant.DeviceStatus;
 import com.carevia.shared.constant.OrderStatus;
+import com.carevia.shared.constant.RefundStatus;
 import com.carevia.shared.dto.PageResponse;
 import com.carevia.shared.dto.request.device.CreateDeviceRequest;
 import com.carevia.shared.dto.request.device.UpdateDeviceRequest;
@@ -64,6 +66,7 @@ public class StaffOperationsService {
     private final InventoryTransactionRepository inventoryTransactionRepository;
     private final BookingRepository bookingRepository;
     private final OrderRepository orderRepository;
+    private final RefundRepository refundRepository;
     private final VoucherRepository voucherRepository;
     private final DeviceService deviceService;
     private final VoucherService voucherService;
@@ -81,6 +84,7 @@ public class StaffOperationsService {
             InventoryTransactionRepository inventoryTransactionRepository,
             BookingRepository bookingRepository,
             OrderRepository orderRepository,
+            RefundRepository refundRepository,
             VoucherRepository voucherRepository,
             DeviceService deviceService,
             VoucherService voucherService,
@@ -91,6 +95,7 @@ public class StaffOperationsService {
         this.inventoryTransactionRepository = inventoryTransactionRepository;
         this.bookingRepository = bookingRepository;
         this.orderRepository = orderRepository;
+        this.refundRepository = refundRepository;
         this.voucherRepository = voucherRepository;
         this.deviceService = deviceService;
         this.voucherService = voucherService;
@@ -492,16 +497,24 @@ public class StaffOperationsService {
         LocalDate firstDayOfCurrentMonth = today.withDayOfMonth(1);
         java.time.ZoneId sysZone = java.time.ZoneId.systemDefault();
 
+        Set<Long> returnedOrderIds = refundRepository.findByStatus(RefundStatus.SUCCESS)
+                .stream()
+                .filter(r -> "ORDER_RETURN".equals(r.getRefundType()) && r.getOrder() != null)
+                .map(r -> r.getOrder().getId())
+                .collect(Collectors.toSet());
+
+        List<com.carevia.core.domain.Order> allOrders = orderRepository.findAll();
 
         // 1a. Đơn hàng Thiết bị - THÁNG NÀY
-        java.math.BigDecimal currentDeviceRevenue = orderRepository.findAll().stream()
+        java.math.BigDecimal currentDeviceRevenue = allOrders.stream()
                 .filter(order -> order.getStatus().name().matches("PAID|PROCESSING|SHIPPING|COMPLETED"))
+                .filter(order -> !returnedOrderIds.contains(order.getId()))
                 .filter(order -> order.getCreatedAt() != null
                         && !LocalDate.ofInstant(order.getCreatedAt(), sysZone).isBefore(firstDayOfCurrentMonth))
                 .flatMap(order -> order.getItems().stream())
                 .filter(item -> item.getDevice() != null && item.getDevice().getBrand() != null
                         && (scopedBrandId == null || scopedBrandId.equals(item.getDevice().getBrand().getId())))
-                .map(item -> item.getTotalPrice() != null ? item.getTotalPrice() : java.math.BigDecimal.ZERO)
+                .map(item -> item.getSubtotal() != null ? item.getSubtotal() : java.math.BigDecimal.ZERO)
                 .reduce(java.math.BigDecimal.ZERO, java.math.BigDecimal::add);
 
 
@@ -520,12 +533,13 @@ public class StaffOperationsService {
 
         // TỔNG TRỌN ĐỜI (Sử dụng logic cũ của bạn để lấy tổng tất cả thời gian)
         // TỔNG TRỌN ĐỜI (Sửa lỗi tại đây)
-        java.math.BigDecimal totalDeviceRevenue = orderRepository.findAll().stream()
+        java.math.BigDecimal totalDeviceRevenue = allOrders.stream()
                 .filter(order -> order.getStatus().name().matches("PAID|PROCESSING|SHIPPING|COMPLETED"))
+                .filter(order -> !returnedOrderIds.contains(order.getId()))
                 .flatMap(order -> order.getItems().stream())
                 .filter(item -> item.getDevice() != null && item.getDevice().getBrand() != null
                         && (scopedBrandId == null || scopedBrandId.equals(item.getDevice().getBrand().getId())))
-                .map(item -> item.getTotalPrice() != null ? item.getTotalPrice() : java.math.BigDecimal.ZERO)
+                .map(item -> item.getSubtotal() != null ? item.getSubtotal() : java.math.BigDecimal.ZERO)
                 .reduce(java.math.BigDecimal.ZERO, java.math.BigDecimal::add);
 
 
@@ -546,8 +560,9 @@ public class StaffOperationsService {
 
 
         // 2a. Đơn hàng Thiết bị - THÁNG TRƯỚC
-        java.math.BigDecimal lastDeviceRevenue = orderRepository.findAll().stream()
+        java.math.BigDecimal lastDeviceRevenue = allOrders.stream()
                 .filter(order -> order.getStatus().name().matches("PAID|PROCESSING|SHIPPING|COMPLETED"))
+                .filter(order -> !returnedOrderIds.contains(order.getId()))
                 .filter(order -> order.getCreatedAt() != null)
                 .filter(order -> {
                     LocalDate date = LocalDate.ofInstant(order.getCreatedAt(), sysZone);
@@ -556,7 +571,7 @@ public class StaffOperationsService {
                 .flatMap(order -> order.getItems().stream())
                 .filter(item -> item.getDevice() != null && item.getDevice().getBrand() != null
                         && (scopedBrandId == null || scopedBrandId.equals(item.getDevice().getBrand().getId())))
-                .map(item -> item.getTotalPrice() != null ? item.getTotalPrice() : java.math.BigDecimal.ZERO)
+                .map(item -> item.getSubtotal() != null ? item.getSubtotal() : java.math.BigDecimal.ZERO)
                 .reduce(java.math.BigDecimal.ZERO, java.math.BigDecimal::add);
 
 
@@ -596,8 +611,9 @@ public class StaffOperationsService {
 
 
             // Tính Purchase Revenue (Order) cho tháng này
-            java.math.BigDecimal mPurchase = orderRepository.findAll().stream()
+            java.math.BigDecimal mPurchase = allOrders.stream()
                     .filter(o -> o.getStatus().name().matches("PAID|PROCESSING|SHIPPING|COMPLETED"))
+                    .filter(o -> !returnedOrderIds.contains(o.getId()))
                     .filter(o -> {
                         LocalDate d = LocalDate.ofInstant(o.getCreatedAt(), java.time.ZoneId.systemDefault());
                         return !d.isBefore(monthStart) && !d.isAfter(monthEnd);
@@ -605,7 +621,7 @@ public class StaffOperationsService {
                     .flatMap(o -> o.getItems().stream())
                     .filter(item -> item.getDevice() != null
                             && (scopedBrandId == null || scopedBrandId.equals(item.getDevice().getBrand().getId())))
-                    .map(item -> item.getTotalPrice() != null ? item.getTotalPrice() : java.math.BigDecimal.ZERO)
+                    .map(item -> item.getSubtotal() != null ? item.getSubtotal() : java.math.BigDecimal.ZERO)
                     .reduce(java.math.BigDecimal.ZERO, java.math.BigDecimal::add);
 
 

@@ -1,6 +1,7 @@
 package com.carevia.shared.dto.response.booking;
 
 import com.carevia.shared.constant.BookingStatus;
+import com.carevia.shared.constant.RefundStatus;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -33,6 +34,7 @@ public class BookingResponse {
     private String staffNote;
     private String cancelReason;
     private String cancelledBy;
+    private RefundStatus refundStatus;
     private Instant createdAt;
 
     @Data @Builder @NoArgsConstructor @AllArgsConstructor

@@ -32,6 +32,7 @@ public class BookingService {
     private final UserBehaviorRepository userBehaviorRepository;
     private final NotificationService notificationService;
     private final RefundService refundService;
+    private final RefundRepository refundRepository;
     private final StaffBrandAccessService staffBrandAccessService;
     private final DatabaseSequenceSyncService databaseSequenceSyncService;
 
@@ -41,6 +42,7 @@ public class BookingService {
             DeviceRepository deviceRepository, AccountRepository accountRepository,
             VoucherRepository voucherRepository, UserBehaviorRepository userBehaviorRepository,
             NotificationService notificationService, RefundService refundService,
+            RefundRepository refundRepository,
             StaffBrandAccessService staffBrandAccessService,
             DatabaseSequenceSyncService databaseSequenceSyncService) {
         this.bookingRepository = bookingRepository;
@@ -51,6 +53,7 @@ public class BookingService {
         this.userBehaviorRepository = userBehaviorRepository;
         this.notificationService = notificationService;
         this.refundService = refundService;
+        this.refundRepository = refundRepository;
         this.staffBrandAccessService = staffBrandAccessService;
         this.databaseSequenceSyncService = databaseSequenceSyncService;
     }
@@ -197,11 +200,16 @@ public class BookingService {
         Booking booking = bookingRepository.findById(bookingId)
                 .orElseThrow(() -> new ResourceNotFoundException("Booking not found"));
         staffBrandAccessService.requireManageableBooking(booking);
+        boolean wasConfirmed = booking.getStatus() == BookingStatus.CONFIRMED;
         booking.cancel(reason, "STAFF");
         booking = bookingRepository.save(booking);
         sessionRepository.save(booking.getSession());
         if (booking.getVoucher() != null)
             voucherRepository.save(booking.getVoucher());
+
+        if (wasConfirmed) {
+            refundService.createBookingCancelRefund(booking);
+        }
 
         notificationService.createBookingNotification(booking.getAccount(), booking, "BOOKING_CANCELLED");
         return toResponse(booking);
@@ -298,6 +306,8 @@ public class BookingService {
                 .staffNote(b.getStaffNote())
                 .cancelReason(b.getCancelReason())
                 .cancelledBy(b.getCancelledBy())
+                .refundStatus(refundRepository.findTopByBookingIdOrderByRequestedAtDesc(b.getId())
+                        .map(Refund::getStatus).orElse(null))
                 .createdAt(b.getCreatedAt())
                 .build();
     }

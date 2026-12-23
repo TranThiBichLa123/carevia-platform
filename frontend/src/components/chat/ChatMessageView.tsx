@@ -23,7 +23,7 @@ import { useCartStore } from "@/lib/store";
 export const formatVnd = (value: number | null | undefined) =>
   value != null ? `${value.toLocaleString("vi-VN")} ₫` : "";
 
-const ORDER_STATUS_LABELS: Record<string, string> = {
+export const ORDER_STATUS_LABELS: Record<string, string> = {
   PENDING_PAYMENT: "Chờ thanh toán",
   PAID: "Đã thanh toán",
   PROCESSING: "Đang xử lý",
@@ -33,7 +33,7 @@ const ORDER_STATUS_LABELS: Record<string, string> = {
   CANCELLED: "Đã hủy",
 };
 
-const ORDER_STATUS_COLORS: Record<string, string> = {
+export const ORDER_STATUS_COLORS: Record<string, string> = {
   PENDING_PAYMENT: "bg-amber-100 text-amber-700",
   PAID: "bg-blue-100 text-blue-700",
   PROCESSING: "bg-indigo-100 text-indigo-700",
@@ -230,6 +230,9 @@ function VoucherCardItem({ voucher }: { voucher: VoucherCard }) {
           Đơn tối thiểu {formatVnd(voucher.minOrderValue)}
         </p>
       )}
+      <p className="text-[10px] text-gray-500">
+        Áp dụng: {voucher.applicableDeviceName ?? "Toàn sàn"}
+      </p>
       {voucher.description && (
         <p className="mt-0.5 line-clamp-2 text-[10px] text-gray-500">
           {voucher.description}

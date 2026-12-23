@@ -19,6 +19,8 @@ public interface NotificationRepository extends JpaRepository<Notification, Long
 
     long countByAccountIdAndStatus(Long accountId, NotificationStatus status);
 
+    boolean existsByEventId(String eventId);
+
     @Modifying
     @Query("UPDATE Notification n SET n.status = 'READ' WHERE n.account.id = :accountId AND n.status = 'UNREAD'")
     int markAllAsRead(@Param("accountId") Long accountId);

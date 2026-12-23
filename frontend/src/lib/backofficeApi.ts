@@ -63,6 +63,7 @@ export type StaffBooking = {
   staffNote: string | null;
   cancelReason: string | null;
   cancelledBy: string | null;
+  refundStatus?: string | null;
   createdAt: string;
 };
 
@@ -177,6 +178,92 @@ export type StaffDeviceBrand = {
   maxDiscountPercentage?: number | null;
 };
 
+export type BackofficeRefundStatus =
+  | "REQUESTED"
+  | "APPROVED"
+  | "PROCESSING"
+  | "SUCCESS"
+  | "FAILED"
+  | "CANCELLED";
+
+export type BackofficeRefundType =
+  | "ORDER_CANCEL"
+  | "BOOKING_CANCEL"
+  | "ORDER_RETURN";
+
+export type BackofficeReturnProgressStep =
+  | "NONE"
+  | "PENDING_REVIEW"
+  | "NEED_MORE_INFO"
+  | "APPROVED_WAITING_RETURN"
+  | "ITEM_RECEIVED"
+  | "INSPECTING"
+  | "READY_FOR_REFUND"
+  | "COMPLETED"
+  | "REJECTED"
+  | "CANCELLED";
+
+export type BackofficeRefundEvidence = {
+  id: number;
+  url: string;
+  fileName?: string | null;
+  contentType?: string | null;
+  fileSize?: number | null;
+  isDraft?: boolean | null;
+  createdAt: string;
+};
+
+export type BackofficeRefundHistory = {
+  id: number;
+  action: string;
+  fromStatus?: string | null;
+  toStatus?: string | null;
+  returnProgressStep?: string | null;
+  note?: string | null;
+  internalNote?: string | null;
+  actorName?: string | null;
+  actorRole?: string | null;
+  createdAt: string;
+};
+
+export type BackofficeRefund = {
+  id: number;
+  refundType: BackofficeRefundType;
+  orderId?: number | null;
+  orderCode?: string | null;
+  orderStatus?: BackofficeOrderStatus | null;
+  paymentStatus?: BackofficePaymentStatus | null;
+  bookingId?: number | null;
+  bookingCode?: string | null;
+  amount: number;
+  refundedAmount?: number | null;
+  maxRefundableAmount?: number | null;
+  reasonCode: string;
+  reasonDetail?: string | null;
+  status: BackofficeRefundStatus;
+  returnProgress?: BackofficeReturnProgressStep | null;
+  reviewInstruction?: string | null;
+  internalNote?: string | null;
+  policyApplied?: string | null;
+  externalRefundId?: string | null;
+  requestedAt: string;
+  processedAt?: string | null;
+  accountId?: number | null;
+  customerName?: string | null;
+  customerEmail?: string | null;
+  brandId?: number | null;
+  brandName?: string | null;
+  itemSummary?: string | null;
+  paymentMethod?: string | null;
+  paymentTransactionId?: string | null;
+  bankName?: string | null;
+  bankAccountNumber?: string | null;
+  bankAccountHolder?: string | null;
+  processedByAdminName?: string | null;
+  evidences?: BackofficeRefundEvidence[];
+  histories?: BackofficeRefundHistory[];
+};
+
 export type BackofficeOrderStatus =
   | "PENDING_PAYMENT"
   | "PAID"
@@ -225,7 +312,13 @@ export type BackofficeOrder = {
   customerNote: string | null;
   cancelReason: string | null;
   refundStatus: string | null;
+  paidAt?: string | null;
+  shippedAt?: string | null;
+  completedAt?: string | null;
+  shippingDeadlineAt?: string | null;
+  autoCompleteAt?: string | null;
   createdAt: string;
+  updatedAt?: string | null;
 };
 
 export type BackofficeSessionStatus = "OPEN" | "CLOSED" | "FULL" | "CANCELLED";
@@ -982,6 +1075,103 @@ export const backofficeApi = {
     monthlyRevenue: Array<{ month: string; revenue: number }>; // Dữ liệu vẽ biểu đồ
   }> => {
     const res = await apiClient.get(`/staff/brands/${brandId}/analytics`, { headers: authHeaders() });
+    return res.data;
+  },
+
+  async getAllRefunds(): Promise<BackofficeRefund[]> {
+    const res = await apiClient.get("/refunds", {
+      headers: authHeaders(),
+    });
+    return res.data;
+  },
+
+  async getStaffRefunds(): Promise<BackofficeRefund[]> {
+    const res = await apiClient.get("/refunds/staff", {
+      headers: authHeaders(),
+    });
+    return res.data;
+  },
+
+  async getRefundDetail(id: number): Promise<BackofficeRefund> {
+    const res = await apiClient.get(`/refunds/${id}`, {
+      headers: authHeaders(),
+    });
+    return res.data;
+  },
+
+  async reviewRefund(
+    id: number,
+    payload: {
+      decision: "APPROVE" | "REJECT" | "REQUEST_MORE_INFO";
+      reason?: string;
+      instruction?: string;
+      internalNote?: string;
+      policyApplied?: string;
+    }
+  ): Promise<BackofficeRefund> {
+    const res = await apiClient.put(`/refunds/${id}/review`, payload, {
+      headers: authHeaders(),
+    });
+    return res.data;
+  },
+
+  async updateReturnProgress(
+    id: number,
+    payload: {
+      step?: BackofficeReturnProgressStep;
+      note?: string;
+      internalNote?: string;
+    }
+  ): Promise<BackofficeRefund> {
+    const res = await apiClient.put(`/refunds/${id}/progress`, payload, {
+      headers: authHeaders(),
+    });
+    return res.data;
+  },
+
+  async executeRefund(
+    id: number,
+    payload?: {
+      amount?: number;
+      note?: string;
+      manualMode?: boolean;
+    }
+  ): Promise<BackofficeRefund> {
+    const res = await apiClient.post(`/refunds/${id}/execute`, payload ?? {}, {
+      headers: authHeaders(),
+    });
+    return res.data;
+  },
+
+  async queryRefundStatus(id: number): Promise<BackofficeRefund> {
+    const res = await apiClient.post(`/refunds/${id}/query-status`, null, {
+      headers: authHeaders(),
+    });
+    return res.data;
+  },
+
+  async approveRefund(id: number): Promise<BackofficeRefund> {
+    const res = await apiClient.put(`/refunds/${id}/approve`, null, {
+      headers: authHeaders(),
+    });
+    return res.data;
+  },
+
+  async markRefundSuccess(id: number): Promise<BackofficeRefund> {
+    const res = await apiClient.put(`/refunds/${id}/success`, null, {
+      headers: authHeaders(),
+    });
+    return res.data;
+  },
+
+  async markRefundFailed(id: number, reason: string): Promise<BackofficeRefund> {
+    const res = await apiClient.put(
+      `/refunds/${id}/failed?reason=${encodeURIComponent(reason)}`,
+      null,
+      {
+        headers: authHeaders(),
+      }
+    );
     return res.data;
   },
 };

@@ -33,6 +33,12 @@ import {
 	formatDateTime,
 	getBackofficeErrorMessage,
 } from "@/lib/backofficeUtils";
+import {
+	getOrderDeadlineInfo,
+	formatOrderDeadlineRemaining,
+	PAID_SHIPPING_TIMEOUT_DAYS,
+	SHIPPING_AUTO_COMPLETE_DAYS,
+} from "@/lib/orderApi";
 import { ArrowLeft, CheckSquare, CreditCard, ImageIcon, RefreshCw, ShieldCheck, User, Wrench, XCircle } from "lucide-react";
 
 const ORDER_LABELS: Record<BackofficeOrderStatus, string> = {
@@ -123,6 +129,13 @@ export default function StaffOrderDetailPage() {
 	if (!order) {
 		return <div className="px-6 py-16 text-center text-sm text-muted-foreground">Không tìm thấy đơn hàng.</div>;
 	}
+
+	const shippingDeadline = order.status === "PAID"
+		? getOrderDeadlineInfo(order.shippingDeadlineAt, order.paidAt || order.updatedAt || order.createdAt, PAID_SHIPPING_TIMEOUT_DAYS)
+		: null;
+	const autoCompleteDeadline = order.status === "PROCESSING"
+		? getOrderDeadlineInfo(order.autoCompleteAt, order.shippedAt || order.updatedAt || order.createdAt, SHIPPING_AUTO_COMPLETE_DAYS)
+		: null;
 
 	return (
 		<div className="space-y-6 font-vietnam max-w-350 ">
@@ -249,22 +262,40 @@ export default function StaffOrderDetailPage() {
 							</Button>
 						)}
 						{order.status === "PAID" && (
-							<Button
-								className="w-full h-9 text-xs font-medium bg-amber-300 text-white hover:bg-amber-400 transition-all active:scale-95 shadow-2xs"
-								disabled={updating}
-								onClick={() => void handleStatusUpdate("PROCESSING")}
-							>
-								<RefreshCw className="size-3.5 mr-1.5 animate-pulse" /> Chuyển sang xử lý hệ thống
-							</Button>
+							<>
+								{shippingDeadline && (
+									<div className={`rounded-lg border p-2.5 text-[11px] leading-relaxed ${shippingDeadline.expired || shippingDeadline.daysLeft <= 2 ? "bg-red-50 border-red-200 text-red-700" : "bg-blue-50 border-blue-200 text-blue-700"}`}>
+										{shippingDeadline.expired
+											? "⚠️ Đơn hàng đã quá 7 ngày chưa bàn giao vận chuyển. Hệ thống sẽ tự động hủy đơn và tạo hoàn tiền."
+											: `⏳ Hạn xử lý giao hàng còn ${formatOrderDeadlineRemaining(shippingDeadline)}. Quá 7 ngày hệ thống sẽ tự động hủy đơn & tạo hoàn tiền.`}
+									</div>
+								)}
+								<Button
+									className="w-full h-9 text-xs font-medium bg-amber-300 text-white hover:bg-amber-400 transition-all active:scale-95 shadow-2xs"
+									disabled={updating}
+									onClick={() => void handleStatusUpdate("PROCESSING")}
+								>
+									<RefreshCw className="size-3.5 mr-1.5 animate-pulse" /> Chuyển sang xử lý hệ thống
+								</Button>
+							</>
 						)}
 						{order.status === "PROCESSING" && (
-							<Button
-								className="w-full h-9 text-xs hover:bg-staff-primary font-medium bg-staff-primary text-white  transition-all active:scale-95 shadow-2xs"
-								disabled={updating}
-								onClick={() => void handleStatusUpdate("COMPLETED")}
-							>
-								<ShieldCheck className="size-3.5 mr-1.5" /> Đóng hồ sơ: Hoàn tất đơn hàng
-							</Button>
+							<>
+								{autoCompleteDeadline && (
+									<div className="rounded-lg border border-purple-200 bg-purple-50 p-2.5 text-[11px] leading-relaxed text-purple-700">
+										{autoCompleteDeadline.expired
+											? "🚚 Đã quá 7 ngày vận chuyển — hệ thống đang tự động chuyển sang Hoàn tất."
+											: `🚚 Tự động chuyển sang Hoàn tất sau ${formatOrderDeadlineRemaining(autoCompleteDeadline)} (hoặc sớm hơn khi khách xác nhận đã nhận hàng).`}
+									</div>
+								)}
+								<Button
+									className="w-full h-9 text-xs hover:bg-staff-primary font-medium bg-staff-primary text-white  transition-all active:scale-95 shadow-2xs"
+									disabled={updating}
+									onClick={() => void handleStatusUpdate("COMPLETED")}
+								>
+									<ShieldCheck className="size-3.5 mr-1.5" /> Đóng hồ sơ: Hoàn tất đơn hàng
+								</Button>
+							</>
 						)}
 						{["PENDING_PAYMENT", "PAID"].includes(order.status) && (
 							<Button
@@ -289,6 +320,11 @@ export default function StaffOrderDetailPage() {
 									<>
 										❌ Đơn hàng đã bị hủy.<br />
 										Trạng thái đơn hàng đã kết thúc và không thể thay đổi.
+										{order.cancelReason && (
+											<span className="mt-2 block rounded-lg border border-red-100 bg-red-50/70 px-2.5 py-1.5 text-[11px] text-red-700">
+												Lý do: {order.cancelReason}
+											</span>
+										)}
 									</>
 								)}
 							</div>

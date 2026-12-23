@@ -1,12 +1,20 @@
 package com.carevia.service;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import com.carevia.core.domain.*;
 import com.carevia.core.repository.*;
 import com.carevia.shared.constant.BehaviorType;
+import com.carevia.shared.constant.NotificationType;
+import com.carevia.shared.constant.OrderStatus;
+import com.carevia.shared.constant.PaymentStatus;
 import com.carevia.shared.dto.PageResponse;
 import com.carevia.shared.dto.request.order.CreateOrderRequest;
 import com.carevia.shared.dto.response.order.OrderResponse;
@@ -15,13 +23,23 @@ import com.carevia.shared.exception.ResourceNotFoundException;
 import com.carevia.service.RefundService;
 
 import java.math.BigDecimal;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
 @Service
 public class OrderService {
+
+    private static final Logger log = LoggerFactory.getLogger(OrderService.class);
+
+    public static final long PAYMENT_TIMEOUT_HOURS = 24;
+    public static final long PAID_SHIPPING_TIMEOUT_DAYS = 7;
+    public static final long SHIPPING_AUTO_COMPLETE_DAYS = 7;
 
     private final OrderRepository orderRepository;
     private final DeviceRepository deviceRepository;
@@ -33,14 +51,19 @@ public class OrderService {
     private final NotificationService notificationService;
     private final RefundService refundService;
     private final RefundRepository refundRepository;
+    private final PaymentTransactionRepository paymentTransactionRepository;
     private final StaffBrandAccessService staffBrandAccessService;
+    private final StaffRepository staffRepository;
 
     public OrderService(OrderRepository orderRepository, DeviceRepository deviceRepository,
             AccountRepository accountRepository, VoucherRepository voucherRepository,
             CartRepository cartRepository, ClientRepository clientRepository,
             UserBehaviorRepository userBehaviorRepository,
             NotificationService notificationService, RefundService refundService,
-            RefundRepository refundRepository, StaffBrandAccessService staffBrandAccessService) {
+            RefundRepository refundRepository,
+            PaymentTransactionRepository paymentTransactionRepository,
+            StaffBrandAccessService staffBrandAccessService,
+            StaffRepository staffRepository) {
         this.orderRepository = orderRepository;
         this.deviceRepository = deviceRepository;
         this.accountRepository = accountRepository;
@@ -51,7 +74,9 @@ public class OrderService {
         this.notificationService = notificationService;
         this.refundService = refundService;
         this.refundRepository = refundRepository;
+        this.paymentTransactionRepository = paymentTransactionRepository;
         this.staffBrandAccessService = staffBrandAccessService;
+        this.staffRepository = staffRepository;
     }
 
     @Transactional
@@ -143,18 +168,144 @@ public class OrderService {
         return response;
     }
 
+    @Transactional
+    @Scheduled(fixedDelay = 900_000, initialDelay = 5_000)
+    public void processOrderLifecyclePolicies() {
+        expireOverduePendingOrders();
+        cancelOverdueUnshippedPaidOrders();
+        autoCompleteOverdueShippingOrders();
+    }
+
+    @Transactional
+    public int expireOverduePendingOrders() {
+        Instant cutoff = Instant.now().minus(Duration.ofHours(PAYMENT_TIMEOUT_HOURS));
+        List<Order> overdueOrders = orderRepository.findByStatusAndCreatedAtBefore(OrderStatus.PENDING_PAYMENT, cutoff);
+        for (Order order : overdueOrders) {
+            order.expireUnpaid();
+            orderRepository.save(order);
+            List<PaymentTransaction> txs = paymentTransactionRepository.findByOrderId(order.getId());
+            for (PaymentTransaction tx : txs) {
+                if (tx.getStatus() == PaymentStatus.INITIATED) {
+                    tx.timeout();
+                    paymentTransactionRepository.save(tx);
+                }
+            }
+            notificationService.createSystemNotification(
+                    order.getAccount(),
+                    "Đơn hàng hết hạn thanh toán",
+                    "Đơn hàng " + order.getOrderCode() + " đã tự động hủy do quá thời hạn thanh toán 24 giờ."
+            );
+        }
+        return overdueOrders.size();
+    }
+
+    @Transactional
+    public int cancelOverdueUnshippedPaidOrders() {
+        Instant cutoff = Instant.now().minus(Duration.ofDays(PAID_SHIPPING_TIMEOUT_DAYS));
+        List<Order> overduePaidOrders = orderRepository.findOverduePaidOrders(cutoff);
+        for (Order order : overduePaidOrders) {
+            if (order.getStatus() != OrderStatus.PAID) {
+                continue;
+            }
+            order.expireUnshipped(PAID_SHIPPING_TIMEOUT_DAYS);
+            restoreInventoryForCancelledPaidOrder(order);
+            Order saved = orderRepository.save(order);
+            refundService.createOrderCancelRefund(saved);
+
+            notifyAccountSafely(
+                    saved.getAccount(),
+                    "ORDER_AUTO_CANCEL_UNSHIPPED_" + saved.getId() + "_CLIENT",
+                    "Đơn hàng tự động hủy & tạo hoàn tiền",
+                    "Đơn hàng " + saved.getOrderCode() + " đã tự động hủy và tạo yêu cầu hoàn tiền do cửa hàng không xử lý giao hàng trong " + PAID_SHIPPING_TIMEOUT_DAYS + " ngày.",
+                    NotificationType.ORDER_CANCELLED,
+                    "ORDER",
+                    saved.getId(),
+                    "/client/account?tab=orders"
+            );
+            notifyBrandStaffForOrder(
+                    saved,
+                    "ORDER_AUTO_CANCEL_UNSHIPPED_" + saved.getId(),
+                    "Đơn hàng quá hạn xử lý bị tự động hủy",
+                    "Đơn hàng " + saved.getOrderCode() + " đã tự động hủy và tạo yêu cầu hoàn tiền do quá " + PAID_SHIPPING_TIMEOUT_DAYS + " ngày chưa chuyển trạng thái vận chuyển.",
+                    NotificationType.ORDER_CANCELLED
+            );
+        }
+        return overduePaidOrders.size();
+    }
+
+    @Transactional
+    public int autoCompleteOverdueShippingOrders() {
+        Instant now = Instant.now();
+        Instant cutoff = now.minus(Duration.ofDays(SHIPPING_AUTO_COMPLETE_DAYS));
+        List<Order> overdueShippingOrders = orderRepository.findOverdueShippingOrders(cutoff);
+        int completedCount = 0;
+        for (Order order : overdueShippingOrders) {
+            if (order.getStatus() != OrderStatus.PROCESSING && order.getStatus() != OrderStatus.SHIPPING) {
+                continue;
+            }
+            Instant shippingRef = order.getShippedAt() != null
+                    ? order.getShippedAt()
+                    : (order.getUpdatedAt() != null ? order.getUpdatedAt() : order.getCreatedAt());
+            Instant completedAt = shippingRef != null
+                    ? shippingRef.plus(Duration.ofDays(SHIPPING_AUTO_COMPLETE_DAYS))
+                    : now;
+            if (completedAt.isAfter(now)) {
+                completedAt = now;
+            }
+            order.complete(completedAt);
+            Order saved = orderRepository.save(order);
+            completedCount++;
+
+            notifyAccountSafely(
+                    saved.getAccount(),
+                    "ORDER_AUTO_COMPLETED_" + saved.getId() + "_CLIENT",
+                    "Đơn hàng đã tự động hoàn thành",
+                    "Đơn hàng " + saved.getOrderCode() + " đã tự động hoàn thành sau " + SHIPPING_AUTO_COMPLETE_DAYS + " ngày vận chuyển. Bạn có 7 ngày để yêu cầu trả hàng nếu cần.",
+                    NotificationType.ORDER_COMPLETED,
+                    "ORDER",
+                    saved.getId(),
+                    "/client/account?tab=orders"
+            );
+            notifyBrandStaffForOrder(
+                    saved,
+                    "ORDER_AUTO_COMPLETED_" + saved.getId(),
+                    "Đơn hàng tự động hoàn tất",
+                    "Đơn hàng " + saved.getOrderCode() + " đã tự động chuyển sang Hoàn thành sau " + SHIPPING_AUTO_COMPLETE_DAYS + " ngày vận chuyển.",
+                    NotificationType.ORDER_COMPLETED
+            );
+        }
+        return completedCount;
+    }
+
+    @Transactional
     public PageResponse<OrderResponse> getOrdersByAccount(Long accountId, Pageable pageable) {
-        Page<Order> page = orderRepository.findByAccountId(accountId, pageable);
+        processOrderLifecyclePolicies();
+        Pageable effectivePageable;
+        if (pageable == null) {
+            effectivePageable = PageRequest.of(0, 20, Sort.by(Sort.Direction.DESC, "createdAt"));
+        } else if (pageable.isPaged() && pageable.getSort().isUnsorted()) {
+            effectivePageable = PageRequest.of(
+                    pageable.getPageNumber(),
+                    pageable.getPageSize(),
+                    Sort.by(Sort.Direction.DESC, "createdAt"));
+        } else {
+            effectivePageable = pageable;
+        }
+        Page<Order> page = orderRepository.findByAccountId(accountId, effectivePageable);
         return toPageResponse(page);
     }
 
+    @Transactional
     public OrderResponse getOrderById(Long id) {
+        processOrderLifecyclePolicies();
         Order order = orderRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Order not found"));
         return toAuthorizedResponse(order);
     }
 
+    @Transactional
     public OrderResponse getOrderByCode(String code) {
+        processOrderLifecyclePolicies();
         Order order = orderRepository.findByOrderCode(code)
                 .orElseThrow(() -> new ResourceNotFoundException("Order not found"));
         return toAuthorizedResponse(order);
@@ -191,8 +342,12 @@ public class OrderService {
                 notificationService.createOrderNotification(order.getAccount(), order, "ORDER_COMPLETED");
             }
             case "CANCELLED" -> {
-                order.cancel();
-                notificationService.createOrderNotification(order.getAccount(), order, "ORDER_CANCELLED");
+                order.cancel("Hủy bởi nhân viên");
+                restoreInventoryForCancelledPaidOrder(order);
+                Order savedCancelled = orderRepository.save(order);
+                refundService.createOrderCancelRefund(savedCancelled);
+                notificationService.createOrderNotification(savedCancelled.getAccount(), savedCancelled, "ORDER_CANCELLED");
+                return toResponse(savedCancelled);
             }
             case "FAILED" -> order.failPayment();
             default -> throw new InvalidRequestException("Invalid status: " + status);
@@ -203,6 +358,16 @@ public class OrderService {
 
     @Transactional
     public OrderResponse cancelOrderByUser(Long orderId, Long accountId, String reason) {
+        return cancelOrderByUser(orderId, accountId, reason, null, null, null);
+    }
+
+    @Transactional
+    public OrderResponse cancelOrderByUser(Long orderId,
+                                           Long accountId,
+                                           String reason,
+                                           String bankName,
+                                           String bankAccountNumber,
+                                           String bankAccountHolder) {
         Order order = orderRepository.findById(orderId)
                 .orElseThrow(() -> new ResourceNotFoundException("Order not found"));
         if (!order.getAccount().getId().equals(accountId)) {
@@ -211,11 +376,117 @@ public class OrderService {
         // Precondition check is inside order.cancel(reason) — throws
         // InvalidStatusException if not allowed
         order.cancel(reason);
+        restoreInventoryForCancelledPaidOrder(order);
         Order saved = orderRepository.save(order);
         // Auto-create refund if order was paid
-        refundService.createOrderCancelRefund(saved);
+        refundService.createOrderCancelRefund(saved, bankName, bankAccountNumber, bankAccountHolder);
         notificationService.createOrderNotification(saved.getAccount(), saved, "ORDER_CANCELLED");
         return toResponse(saved);
+    }
+
+    @Transactional
+    public OrderResponse confirmOrderReceivedByUser(Long orderId, Long accountId) {
+        Order order = orderRepository.findById(orderId)
+                .orElseThrow(() -> new ResourceNotFoundException("Order not found"));
+        if (!order.getAccount().getId().equals(accountId)) {
+            throw new InvalidRequestException("Cannot confirm another user's order");
+        }
+        if (order.getStatus() != OrderStatus.PROCESSING && order.getStatus() != OrderStatus.SHIPPING) {
+            throw new InvalidRequestException("Chỉ có thể xác nhận đã nhận hàng khi đơn đang vận chuyển");
+        }
+        order.complete();
+        Order saved = orderRepository.save(order);
+        notificationService.createOrderNotification(saved.getAccount(), saved, "ORDER_COMPLETED");
+        notifyBrandStaffForOrder(
+                saved,
+                "ORDER_CLIENT_CONFIRMED_" + saved.getId(),
+                "Khách hàng đã xác nhận nhận hàng",
+                "Khách hàng đã xác nhận nhận đơn hàng " + saved.getOrderCode() + ". Đơn hàng đã hoàn tất.",
+                NotificationType.ORDER_COMPLETED
+        );
+        return toResponse(saved);
+    }
+
+    private void notifyAccountSafely(
+            Account account,
+            String eventId,
+            String title,
+            String message,
+            NotificationType type,
+            String referenceType,
+            Long referenceId,
+            String targetUrl) {
+        if (account == null || account.getId() == null) {
+            return;
+        }
+        try {
+            notificationService.sendRealtimeNotification(
+                    account.getId(),
+                    eventId,
+                    title,
+                    message,
+                    type,
+                    referenceType,
+                    referenceId,
+                    targetUrl
+            );
+        } catch (Exception ex) {
+            log.warn("Non-fatal notification failure for account {} (event {}): {}", account.getId(), eventId, ex.getMessage());
+        }
+    }
+
+    private void notifyBrandStaffForOrder(
+            Order order,
+            String eventPrefix,
+            String title,
+            String message,
+            NotificationType type) {
+        try {
+            Set<Long> brandIds = new HashSet<>();
+            if (order.getItems() != null) {
+                for (OrderItem item : order.getItems()) {
+                    if (item.getDevice() != null
+                            && item.getDevice().getBrand() != null
+                            && item.getDevice().getBrand().getId() != null) {
+                        brandIds.add(item.getDevice().getBrand().getId());
+                    }
+                }
+            }
+            for (Long brandId : brandIds) {
+                List<Staff> staffs = staffRepository.findApprovedByBrandIdWithAccount(brandId);
+                if (staffs == null) {
+                    continue;
+                }
+                for (Staff staff : staffs) {
+                    if (staff.getAccount() != null && staff.getAccount().getId() != null) {
+                        notifyAccountSafely(
+                                staff.getAccount(),
+                                eventPrefix + "_STAFF_" + staff.getAccount().getId(),
+                                title,
+                                message,
+                                type,
+                                "ORDER",
+                                order.getId(),
+                                "/staff/orders/" + order.getId()
+                        );
+                    }
+                }
+            }
+        } catch (Exception ex) {
+            log.warn("Non-fatal staff notification failure for order {}: {}", order.getId(), ex.getMessage());
+        }
+    }
+
+    private void restoreInventoryForCancelledPaidOrder(Order order) {
+        if (order.getPaymentStatus() != PaymentStatus.SUCCESS) {
+            return;
+        }
+        for (OrderItem item : order.getItems()) {
+            if (item.getDevice() != null) {
+                item.getDevice().revertSold(item.getQuantity());
+                deviceRepository.save(item.getDevice());
+            }
+        }
     }
 
     @Transactional
@@ -228,7 +499,9 @@ public class OrderService {
         orderRepository.delete(order);
     }
 
+    @Transactional
     public PageResponse<OrderResponse> getAllOrders(Pageable pageable) {
+        processOrderLifecyclePolicies();
         Long scopedBrandId = staffBrandAccessService.getScopedBrandIdOrNull();
         Page<Order> page = orderRepository.findAll((root, query, cb) -> {
             query.distinct(true);
@@ -241,11 +514,14 @@ public class OrderService {
     }
 
     @Transactional
-    public void confirmZaloPayPayment(Long orderId, String zpTransId) {
+    public void confirmOnlinePayment(Long orderId, String paymentMethod, String transactionId) {
         Order order = orderRepository.findById(orderId)
                 .orElseThrow(() -> new ResourceNotFoundException("Order not found"));
         if (order.getStatus() == com.carevia.shared.constant.OrderStatus.PENDING_PAYMENT) {
-            order.markPaid(zpTransId);
+            if (paymentMethod != null && !paymentMethod.isBlank()) {
+                order.setPaymentMethod(paymentMethod);
+            }
+            order.markPaid(transactionId);
             for (OrderItem item : order.getItems()) {
                 item.getDevice().incrementSold(item.getQuantity());
                 deviceRepository.save(item.getDevice());
@@ -253,6 +529,11 @@ public class OrderService {
             orderRepository.save(order);
             notificationService.createOrderNotification(order.getAccount(), order, "ORDER_PAID");
         }
+    }
+
+    @Transactional
+    public void confirmZaloPayPayment(Long orderId, String zpTransId) {
+        confirmOnlinePayment(orderId, "ZALOPAY", zpTransId);
     }
 
     private OrderResponse toResponse(Order o) {
@@ -278,6 +559,27 @@ public class OrderService {
         String customerPhone = client != null && client.getPhone() != null && !client.getPhone().isBlank()
                 ? client.getPhone()
                 : o.getReceiverPhone();
+
+        Instant effectivePaidAt = o.getPaidAt() != null
+                ? o.getPaidAt()
+                : (o.getStatus() == OrderStatus.PAID
+                        ? (o.getUpdatedAt() != null ? o.getUpdatedAt() : o.getCreatedAt())
+                        : null);
+        Instant effectiveShippedAt = o.getShippedAt() != null
+                ? o.getShippedAt()
+                : ((o.getStatus() == OrderStatus.PROCESSING || o.getStatus() == OrderStatus.SHIPPING)
+                        ? (o.getUpdatedAt() != null ? o.getUpdatedAt() : o.getCreatedAt())
+                        : null);
+        Instant effectiveCompletedAt = o.getCompletedAt() != null
+                ? o.getCompletedAt()
+                : (o.getStatus() == OrderStatus.COMPLETED ? o.getUpdatedAt() : null);
+        Instant shippingDeadlineAt = (o.getStatus() == OrderStatus.PAID && effectivePaidAt != null)
+                ? effectivePaidAt.plus(Duration.ofDays(PAID_SHIPPING_TIMEOUT_DAYS))
+                : null;
+        Instant autoCompleteAt = ((o.getStatus() == OrderStatus.PROCESSING || o.getStatus() == OrderStatus.SHIPPING)
+                && effectiveShippedAt != null)
+                        ? effectiveShippedAt.plus(Duration.ofDays(SHIPPING_AUTO_COMPLETE_DAYS))
+                        : null;
 
         return OrderResponse.builder()
                 .id(o.getId())
@@ -312,7 +614,13 @@ public class OrderService {
                 .cancelReason(o.getCancelReason())
                 .refundStatus(refundRepository.findTopByOrderIdOrderByRequestedAtDesc(o.getId())
                         .map(Refund::getStatus).orElse(null))
+                .paidAt(effectivePaidAt)
+                .shippedAt(effectiveShippedAt)
+                .completedAt(effectiveCompletedAt)
+                .shippingDeadlineAt(shippingDeadlineAt)
+                .autoCompleteAt(autoCompleteAt)
                 .createdAt(o.getCreatedAt())
+                .updatedAt(o.getUpdatedAt())
                 .build();
     }
 

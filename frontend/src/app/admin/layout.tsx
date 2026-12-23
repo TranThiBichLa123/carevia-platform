@@ -13,6 +13,7 @@ import {
     Shield,
     LayoutDashboard,
     LogOut,
+    RotateCcw,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useUserStore } from "@/lib/store";
@@ -37,6 +38,11 @@ const sidebarItems = [
         title: "Kiểm duyệt nội dung",
         href: "/admin/reviews",
         icon: MessageSquareMore,
+    },
+    {
+        title: "Quản lý Hoàn tiền",
+        href: "/admin/refunds",
+        icon: RotateCcw,
     },
    
     {

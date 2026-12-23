@@ -9,12 +9,16 @@ import org.springframework.stereotype.Repository;
 import com.carevia.core.domain.Account;
 import com.carevia.core.domain.Staff;
 
+import java.util.List;
 import java.util.Optional;
 
 @Repository
 public interface StaffRepository extends JpaRepository<Staff, Long>, JpaSpecificationExecutor<Staff> {
 
     Optional<Staff> findByAccount(Account account);
+
+    @Query("SELECT s FROM Staff s JOIN FETCH s.account WHERE s.brand.id = :brandId AND s.approved = true")
+    List<Staff> findApprovedByBrandIdWithAccount(@Param("brandId") Long brandId);
 
     @Query("SELECT s FROM Staff s WHERE s.account.id = :accountId")
     Optional<Staff> findByAccountId(@Param("accountId") Long accountId);

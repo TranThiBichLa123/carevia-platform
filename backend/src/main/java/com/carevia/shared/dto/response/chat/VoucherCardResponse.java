@@ -25,6 +25,9 @@ public class VoucherCardResponse {
     private BigDecimal maxDiscount;
     private Instant endDate;
 
+    /** Tên sản phẩm áp dụng; null = voucher toàn sàn */
+    private String applicableDeviceName;
+
     /** Voucher còn dùng được tại thời điểm đọc tin hay không */
     private boolean valid;
 }

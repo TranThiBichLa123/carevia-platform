@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 import React, { useState, useEffect } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import Container from "@/components/common/Container";
@@ -23,11 +23,37 @@ import {
   ChevronDown,
 } from "lucide-react";
 import Image from "next/image";
-import { getOrderById, cancelOrder, type Order } from "@/lib/orderApi";
+import {
+  getOrderById,
+  cancelOrder,
+  confirmOrderReceived,
+  getPaymentDeadlineInfo,
+  getOrderDeadlineInfo,
+  formatOrderDeadlineRemaining,
+  PAID_SHIPPING_TIMEOUT_DAYS,
+  SHIPPING_AUTO_COMPLETE_DAYS,
+  type Order,
+} from "@/lib/orderApi";
+import {
+  requestOrderReturn,
+  isWithinReturnWindow,
+  summarizeEvidences,
+  type RefundEvidence,
+} from "@/lib/refundApi";
+import RefundEvidenceUploader from "@/components/refund/RefundEvidenceUploader";
 import { toast } from "sonner";
 import { useUserStore } from "@/lib/store";
 import { cn } from "./OrdersPage";
 import { motion, AnimatePresence } from "framer-motion";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogFooter,
+} from "@/components/ui/dialog";
+import { Textarea } from "@/components/ui/textarea";
+import { Input } from "@/components/ui/input";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -49,6 +75,23 @@ const CANCEL_REASONS = [
   "Thời gian xử lý quá lâu",
   "Lý do khác",
 ];
+
+const RETURN_REASONS = [
+  "Sản phẩm bị hỏng/lỗi khi nhận",
+  "Sản phẩm không đúng mô tả",
+  "Nhận sai sản phẩm",
+  "Không hài lòng với chất lượng",
+  "Lý do khác",
+];
+
+const REFUND_STATUS_LABEL: Record<string, { text: string; cls: string }> = {
+  REQUESTED: { text: "⏳ Hoàn tiền / trả hàng đang chờ duyệt", cls: "bg-amber-50 text-amber-700 border-amber-200" },
+  APPROVED: { text: "✅ Yêu cầu hoàn tiền đã được duyệt (chờ giải ngân)", cls: "bg-blue-50 text-blue-700 border-blue-200" },
+  PROCESSING: { text: "🔄 Đang xử lý hoàn tiền", cls: "bg-purple-50 text-purple-700 border-purple-200" },
+  SUCCESS: { text: "✅ Hoàn tiền thành công", cls: "bg-emerald-50 text-emerald-700 border-emerald-200" },
+  FAILED: { text: "❌ Yêu cầu hoàn tiền bị từ chối", cls: "bg-red-50 text-red-700 border-red-200" },
+  CANCELLED: { text: "Đã hủy yêu cầu hoàn tiền", cls: "bg-slate-50 text-slate-600 border-slate-200" },
+};
 
 type CancelPolicy =
   | { allowed: true; requiresRefund: boolean }
@@ -175,8 +218,21 @@ const OrderDetailsPage = () => {
   const [loading, setLoading] = useState(true);
   const [cancelReason, setCancelReason] = useState(CANCEL_REASONS[0]);
   const [cancelCustomReason, setCancelCustomReason] = useState("");
+  const [cancelBankName, setCancelBankName] = useState("");
+  const [cancelBankAccountNumber, setCancelBankAccountNumber] = useState("");
+  const [cancelBankAccountHolder, setCancelBankAccountHolder] = useState("");
   const [cancelling, setCancelling] = useState(false);
   const [cancelDialogOpen, setCancelDialogOpen] = useState(false);
+  const [confirmReceiveOpen, setConfirmReceiveOpen] = useState(false);
+  const [confirmingReceive, setConfirmingReceive] = useState(false);
+  const [returnDialogOpen, setReturnDialogOpen] = useState(false);
+  const [returnReason, setReturnReason] = useState(RETURN_REASONS[0]);
+  const [returnCustomReason, setReturnCustomReason] = useState("");
+  const [returnBankName, setReturnBankName] = useState("");
+  const [returnBankAccountNumber, setReturnBankAccountNumber] = useState("");
+  const [returnBankAccountHolder, setReturnBankAccountHolder] = useState("");
+  const [draftEvidences, setDraftEvidences] = useState<RefundEvidence[]>([]);
+  const [submittingReturn, setSubmittingReturn] = useState(false);
   const params = useParams();
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -252,10 +308,29 @@ const OrderDetailsPage = () => {
 
   const handleCancelOrder = async () => {
     if (!order || !auth_token) return;
+    const needsBank = order.status === "PAID" && order.paymentMethod?.toUpperCase() !== "PAYPAL";
+    if (
+      needsBank &&
+      (!cancelBankName.trim() || !cancelBankAccountNumber.trim() || !cancelBankAccountHolder.trim())
+    ) {
+      toast.error("Vui lòng nhập đầy đủ thông tin tài khoản ngân hàng để nhận hoàn tiền.");
+      return;
+    }
     const finalReason = cancelReason === "Lý do khác" ? cancelCustomReason.trim() || "Lý do khác" : cancelReason;
     setCancelling(true);
     try {
-      const result = await cancelOrder(String(order.id), finalReason, auth_token);
+      const result = await cancelOrder(
+        String(order.id),
+        finalReason,
+        auth_token,
+        needsBank
+          ? {
+              bankName: cancelBankName.trim(),
+              bankAccountNumber: cancelBankAccountNumber.trim(),
+              bankAccountHolder: cancelBankAccountHolder.trim(),
+            }
+          : undefined
+      );
       if (result.success && result.order) {
         setOrder(result.order);
         toast.success("Đơn hàng đã được hủy thành công.");
@@ -267,6 +342,74 @@ const OrderDetailsPage = () => {
     } finally {
       setCancelling(false);
       setCancelDialogOpen(false);
+    }
+  };
+
+  const handleConfirmReceived = async () => {
+    if (!order || !auth_token) return;
+    setConfirmingReceive(true);
+    try {
+      const result = await confirmOrderReceived(String(order.id), auth_token);
+      if (result.success && result.order) {
+        setOrder(result.order);
+        toast.success("Cảm ơn bạn đã xác nhận! Đơn hàng đã hoàn thành.");
+      } else {
+        toast.error(result.message || "Không thể xác nhận đã nhận hàng.");
+      }
+    } catch {
+      toast.error("Đã xảy ra lỗi khi xác nhận nhận hàng.");
+    } finally {
+      setConfirmingReceive(false);
+      setConfirmReceiveOpen(false);
+    }
+  };
+
+  const handleRequestReturn = async () => {
+    if (!order || !auth_token) return;
+    const finalReason = returnReason === "Lý do khác" ? returnCustomReason.trim() : returnReason;
+    if (!finalReason) {
+      toast.error("Vui lòng nhập lý do trả hàng.");
+      return;
+    }
+    if (!summarizeEvidences(draftEvidences).meetsReturnRequirement) {
+      toast.error("Vui lòng tải lên tối thiểu 3 hình ảnh và 1 video về sản phẩm.");
+      return;
+    }
+    const isPayPalOrder = order.paymentMethod?.toUpperCase() === "PAYPAL";
+    if (
+      !isPayPalOrder &&
+      (!returnBankName.trim() || !returnBankAccountNumber.trim() || !returnBankAccountHolder.trim())
+    ) {
+      toast.error("Vui lòng nhập đầy đủ Tên ngân hàng, Số tài khoản và Tên chủ tài khoản.");
+      return;
+    }
+    setSubmittingReturn(true);
+    try {
+      const evidenceIds = draftEvidences.map((ev) => ev.id);
+      const res = await requestOrderReturn(
+        order.id,
+        finalReason,
+        evidenceIds,
+        undefined,
+        isPayPalOrder
+          ? undefined
+          : {
+              bankName: returnBankName.trim(),
+              bankAccountNumber: returnBankAccountNumber.trim(),
+              bankAccountHolder: returnBankAccountHolder.trim(),
+            }
+      );
+      if (res.success) {
+        toast.success("Đã gửi yêu cầu trả hàng / hoàn tiền.");
+        setReturnDialogOpen(false);
+        setDraftEvidences([]);
+        const refreshed = await getOrderById(String(order.id), auth_token);
+        if (refreshed) setOrder(refreshed);
+      } else {
+        toast.error(res.message || "Gửi yêu cầu trả hàng thất bại.");
+      }
+    } finally {
+      setSubmittingReturn(false);
     }
   };
 
@@ -360,6 +503,15 @@ const OrderDetailsPage = () => {
   const banner = getStatusBanner(order.status);
   const isCancelled = order.status?.toUpperCase() === "CANCELLED";
   const isPendingPayment = order.status?.toUpperCase() === "PENDING_PAYMENT";
+  const isPaid = order.status?.toUpperCase() === "PAID";
+  const isProcessing = order.status?.toUpperCase() === "PROCESSING";
+  const paymentDeadline = isPendingPayment ? getPaymentDeadlineInfo(order.createdAt) : null;
+  const shippingDeadline = isPaid
+    ? getOrderDeadlineInfo(order.shippingDeadlineAt, order.paidAt || order.updatedAt || order.createdAt, PAID_SHIPPING_TIMEOUT_DAYS)
+    : null;
+  const autoCompleteDeadline = isProcessing
+    ? getOrderDeadlineInfo(order.autoCompleteAt, order.shippedAt || order.updatedAt || order.createdAt, SHIPPING_AUTO_COMPLETE_DAYS)
+    : null;
   const hasTrackingCode = ["PROCESSING", "COMPLETED"].includes(order.status?.toUpperCase());
 
   return (
@@ -384,23 +536,60 @@ const OrderDetailsPage = () => {
                 <div className="mt-0.5 shrink-0">{banner.icon}</div>
                 <div>
                   <p className={`font-bold font-vietnam text-sm ${banner.titleColor}`}>{banner.title}</p>
-                  <p className={`text-[13px] font-vietnam mt-0.5 ${banner.descColor}`}>{banner.desc}</p>
+                  <p className={`text-[13px] font-vietnam mt-0.5 ${banner.descColor}`}>
+                    {banner.desc}
+                    {paymentDeadline && (
+                      <span className="ml-1 font-semibold">
+                        {paymentDeadline.expired
+                          ? "(Đơn hàng đã quá thời hạn thanh toán 24 giờ.)"
+                          : `(Còn ${paymentDeadline.hoursLeft} giờ ${paymentDeadline.minutesLeft} phút để thanh toán.)`}
+                      </span>
+                    )}
+                    {shippingDeadline && (
+                      <span className={`ml-1 font-semibold ${shippingDeadline.expired || shippingDeadline.daysLeft <= 1 ? "text-red-700" : ""}`}>
+                        {shippingDeadline.expired
+                          ? "(Cửa hàng đã quá hạn giao 7 ngày — hệ thống đang tự động hủy đơn và tạo hoàn tiền.)"
+                          : `(Cửa hàng cần bàn giao vận chuyển trong ${formatOrderDeadlineRemaining(shippingDeadline)}; nếu quá 7 ngày hệ thống sẽ tự động hủy đơn và tạo hoàn tiền.)`}
+                      </span>
+                    )}
+                    {autoCompleteDeadline && (
+                      <span className="ml-1 font-semibold">
+                        {autoCompleteDeadline.expired
+                          ? "(Đơn hàng đã quá 7 ngày vận chuyển và đang được tự động hoàn thành.)"
+                          : `(Đơn hàng sẽ tự động hoàn thành sau ${formatOrderDeadlineRemaining(autoCompleteDeadline)} nếu bạn chưa xác nhận nhận hàng.)`}
+                      </span>
+                    )}
+                  </p>
                   {/* Show cancel reason if cancelled */}
                   {isCancelled && order.cancelReason && (
                     <p className="text-[12px] text-red-600 mt-1 font-vietnam">
                       Lý do hủy: <span className="font-semibold">{order.cancelReason}</span>
                     </p>
                   )}
+                  {!isCancelled && order.refundStatus && REFUND_STATUS_LABEL[order.refundStatus] && (
+                    <div className={`mt-2 inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium border ${REFUND_STATUS_LABEL[order.refundStatus].cls}`}>
+                      {REFUND_STATUS_LABEL[order.refundStatus].text}
+                    </div>
+                  )}
                 </div>
               </div>
 
-              {isPendingPayment && (
+              {isPendingPayment && !paymentDeadline?.expired && (
                 <Button
                   size="sm"
                   className="bg-amber-500 hover:bg-amber-600 text-white font-vietnam rounded-xl px-4 self-start md:self-center"
                   onClick={() => router.push(`/client/user/checkout?orderId=${order._id}`)}
                 >
                   Thanh toán ngay
+                </Button>
+              )}
+              {isProcessing && (
+                <Button
+                  size="sm"
+                  className="bg-emerald-600 hover:bg-emerald-700 text-white font-vietnam rounded-xl px-4 self-start md:self-center shrink-0"
+                  onClick={() => setConfirmReceiveOpen(true)}
+                >
+                  <CheckCircle2 className="w-4 h-4 mr-1.5" /> Đã nhận được hàng
                 </Button>
               )}
             </div>
@@ -549,7 +738,7 @@ const OrderDetailsPage = () => {
                 Hành trình đơn hàng
               </h3>
               <div className="space-y-0 relative">
-                {["PAID", "COMPLETED"].includes(order.status?.toUpperCase()) && (
+                {["PAID", "PROCESSING", "COMPLETED"].includes(order.status?.toUpperCase()) && (
                   <motion.div initial={{ opacity: 0, x: -10 }} animate={{ opacity: 1, x: 0 }} transition={{ duration: 0.5 }} className="flex gap-6 group">
                     <div className="flex flex-col items-end w-16 pt-1">
                       <span className="text-[11px] font-bold text-gray-900 leading-none">Hôm nay</span>
@@ -775,6 +964,170 @@ const OrderDetailsPage = () => {
                 </Button>
               )} */}
 
+              {isProcessing && (
+                <AlertDialog open={confirmReceiveOpen} onOpenChange={setConfirmReceiveOpen}>
+                  <AlertDialogTrigger asChild>
+                    <Button className="w-full h-12 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold font-vietnam transition-all">
+                      <CheckCircle2 className="w-4 h-4 mr-2" />
+                      Đã nhận được hàng
+                    </Button>
+                  </AlertDialogTrigger>
+                  <AlertDialogContent className="max-w-[440px] rounded-[24px] font-vietnam">
+                    <AlertDialogHeader>
+                      <AlertDialogTitle className="text-lg font-bold text-gray-900">
+                        Xác nhận đã nhận được hàng
+                      </AlertDialogTitle>
+                      <AlertDialogDescription className="text-[13px] text-gray-600 leading-relaxed">
+                        Bạn xác nhận đã nhận đầy đủ sản phẩm của đơn hàng{" "}
+                        <span className="font-bold text-gray-900">{order.orderCode}</span>?
+                        Đơn hàng sẽ chuyển sang trạng thái Hoàn thành và bạn vẫn có <strong>7 ngày</strong> để yêu cầu trả hàng nếu cần.
+                      </AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter className="flex gap-3">
+                      <AlertDialogCancel className="flex-1 rounded-full" disabled={confirmingReceive}>
+                        Chưa nhận
+                      </AlertDialogCancel>
+                      <Button
+                        onClick={() => void handleConfirmReceived()}
+                        disabled={confirmingReceive}
+                        className="flex-1 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold"
+                      >
+                        {confirmingReceive ? "Đang xác nhận..." : "Xác nhận đã nhận"}
+                      </Button>
+                    </AlertDialogFooter>
+                  </AlertDialogContent>
+                </AlertDialog>
+              )}
+
+              {order.status?.toUpperCase() === "COMPLETED" &&
+                isWithinReturnWindow(order) &&
+                (!order.refundStatus || order.refundStatus === "CANCELLED" || order.refundStatus === "FAILED") && (
+                  <>
+                    <Button
+                      variant="outline"
+                      onClick={() => {
+                        setDraftEvidences([]);
+                        setReturnReason(RETURN_REASONS[0]);
+                        setReturnCustomReason("");
+                        setReturnDialogOpen(true);
+                      }}
+                      className="w-full h-12 rounded-full border-amber-400 text-amber-700 hover:bg-amber-50 font-bold font-vietnam transition-all"
+                    >
+                      Yêu cầu trả hàng / hoàn tiền
+                    </Button>
+                    <Dialog
+                      open={returnDialogOpen}
+                      onOpenChange={(open) => {
+                        setReturnDialogOpen(open);
+                        if (!open) setDraftEvidences([]);
+                      }}
+                    >
+                      <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
+                        <DialogHeader>
+                          <DialogTitle className="font-vietnam">Yêu cầu trả hàng & hoàn tiền</DialogTitle>
+                        </DialogHeader>
+                        <div className="space-y-4 py-2 font-vietnam">
+                          <div className="p-3 bg-slate-50 rounded-lg text-sm">
+                            <p className="font-semibold text-slate-800">{order.orderCode}</p>
+                            <p className="text-slate-500 text-xs mt-0.5">
+                              Số tiền hoàn dự kiến: <PriceFormatter amount={order.total || order.totalAmount || 0} />
+                            </p>
+                          </div>
+                          <div className="p-3 rounded-lg bg-blue-50 border border-blue-100 text-xs text-blue-800 space-y-1">
+                            <p className="font-semibold">Quy trình đổi trả & hoàn tiền (4 bước)</p>
+                            <ol className="list-decimal list-inside space-y-0.5 text-blue-700">
+                              <li>Gửi yêu cầu kèm tối thiểu <strong>3 ảnh & 1 video</strong> về sản phẩm (≤ 50MB)</li>
+                              <li>Brand Staff duyệt minh chứng & gửi hướng dẫn trả hàng</li>
+                              <li>Bạn gửi hàng về theo hướng dẫn → Staff nhận & kiểm tra</li>
+                              <li>Platform Admin hoàn tiền về <strong>ví/tài khoản ZaloPay đã thanh toán</strong></li>
+                            </ol>
+                          </div>
+                          <div className="space-y-2">
+                            <p className="text-sm font-medium text-slate-700">Lý do trả hàng</p>
+                            {RETURN_REASONS.map((reason) => (
+                              <label key={reason} className="flex items-center gap-2 cursor-pointer text-sm">
+                                <input
+                                  type="radio"
+                                  name="orderDetailReturnReason"
+                                  value={reason}
+                                  checked={returnReason === reason}
+                                  onChange={() => setReturnReason(reason)}
+                                  className="accent-primary"
+                                />
+                                {reason}
+                              </label>
+                            ))}
+                          </div>
+                          {returnReason === "Lý do khác" && (
+                            <Textarea
+                              placeholder="Mô tả chi tiết lý do..."
+                              value={returnCustomReason}
+                              onChange={(e) => setReturnCustomReason(e.target.value)}
+                              rows={3}
+                              maxLength={500}
+                            />
+                          )}
+                          <div className="pt-2 border-t border-slate-100">
+                            <RefundEvidenceUploader
+                              evidences={draftEvidences}
+                              onChange={setDraftEvidences}
+                              requireReturnMinimum
+                              disabled={submittingReturn}
+                            />
+                          </div>
+                          {order.paymentMethod?.toUpperCase() === "PAYPAL" ? (
+                            <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-emerald-800">
+                              Đơn hàng thanh toán bằng <strong>PayPal</strong> sẽ được hoàn tiền tự động về ví PayPal gốc — không cần nhập số tài khoản ngân hàng.
+                            </div>
+                          ) : (
+                            <div className="space-y-2 p-3 rounded-lg border border-slate-200 bg-slate-50">
+                              <p className="text-xs font-semibold text-slate-700">
+                                Tài khoản ngân hàng nhận hoàn tiền <span className="text-red-500">(bắt buộc)</span>
+                              </p>
+                              <Input
+                                placeholder="Tên ngân hàng (VD: Vietcombank, MB Bank...)"
+                                value={returnBankName}
+                                onChange={(e) => setReturnBankName(e.target.value)}
+                                className="h-9 text-xs bg-white"
+                              />
+                              <Input
+                                placeholder="Số tài khoản"
+                                value={returnBankAccountNumber}
+                                onChange={(e) => setReturnBankAccountNumber(e.target.value)}
+                                className="h-9 text-xs bg-white"
+                              />
+                              <Input
+                                placeholder="Tên chủ tài khoản (IN HOA KHÔNG DẤU)"
+                                value={returnBankAccountHolder}
+                                onChange={(e) => setReturnBankAccountHolder(e.target.value)}
+                                className="h-9 text-xs bg-white"
+                              />
+                            </div>
+                          )}
+                        </div>
+                        <DialogFooter>
+                          <Button variant="outline" onClick={() => setReturnDialogOpen(false)} disabled={submittingReturn}>
+                            Đóng
+                          </Button>
+                          <Button
+                            onClick={handleRequestReturn}
+                            disabled={
+                              submittingReturn ||
+                              !summarizeEvidences(draftEvidences).meetsReturnRequirement ||
+                              (order.paymentMethod?.toUpperCase() !== "PAYPAL" &&
+                                (!returnBankName.trim() ||
+                                  !returnBankAccountNumber.trim() ||
+                                  !returnBankAccountHolder.trim()))
+                            }
+                          >
+                            {submittingReturn ? "Đang gửi..." : "Gửi yêu cầu"}
+                          </Button>
+                        </DialogFooter>
+                      </DialogContent>
+                    </Dialog>
+                  </>
+                )}
+
               {/* Cancel button â€” conditional on policy */}
               {policy.allowed ? (
                 <AlertDialog open={cancelDialogOpen} onOpenChange={setCancelDialogOpen}>
@@ -862,6 +1215,31 @@ const OrderDetailsPage = () => {
                             className="mt-2 w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-3 text-[13px] font-vietnam text-gray-800 focus:outline-none focus:ring-2 focus:ring-red-300 resize-none"
                           />
                         )}
+                        {order.status === "PAID" && order.paymentMethod?.toUpperCase() !== "PAYPAL" && (
+                          <div className="mt-4 space-y-2 p-3 rounded-xl border border-slate-200 bg-slate-50">
+                            <p className="text-xs font-semibold text-slate-700 font-vietnam">
+                              Tài khoản ngân hàng nhận hoàn tiền (bắt buộc cho đơn ZaloPay)
+                            </p>
+                            <Input
+                              placeholder="Tên ngân hàng (VD: Vietcombank, MB Bank...)"
+                              value={cancelBankName}
+                              onChange={(e) => setCancelBankName(e.target.value)}
+                              className="h-9 text-xs bg-white"
+                            />
+                            <Input
+                              placeholder="Số tài khoản"
+                              value={cancelBankAccountNumber}
+                              onChange={(e) => setCancelBankAccountNumber(e.target.value)}
+                              className="h-9 text-xs bg-white"
+                            />
+                            <Input
+                              placeholder="Tên chủ tài khoản (IN HOA KHÔNG DẤU)"
+                              value={cancelBankAccountHolder}
+                              onChange={(e) => setCancelBankAccountHolder(e.target.value)}
+                              className="h-9 text-xs bg-white"
+                            />
+                          </div>
+                        )}
                       </div>
 
                       <AlertDialogFooter className="flex gap-3">
@@ -873,7 +1251,14 @@ const OrderDetailsPage = () => {
                         </AlertDialogCancel>
                         <Button
                           onClick={handleCancelOrder}
-                          disabled={cancelling}
+                          disabled={
+                            cancelling ||
+                            (order.status === "PAID" &&
+                              order.paymentMethod?.toUpperCase() !== "PAYPAL" &&
+                              (!cancelBankName.trim() ||
+                                !cancelBankAccountNumber.trim() ||
+                                !cancelBankAccountHolder.trim()))
+                          }
                           className="flex-1 h-11 rounded-full bg-red-600 hover:bg-red-700 text-white font-vietnam font-bold"
                         >
                           {cancelling ? "Đang hủy..." : "Xác nhận hủy"}

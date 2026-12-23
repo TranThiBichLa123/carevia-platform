@@ -3,6 +3,9 @@ import { router } from "expo-router"
 import { useState } from "react"
 import { Pressable, StyleSheet, Text, View } from "react-native"
 import Screen from "@/components/layout/Screen"
+import { ENV } from "@/config/env"
+import { useSession } from "@/lib/store"
+import { getErrorMessage } from "@/services/api/client"
 import PrimaryButton from "@/components/ui/PrimaryButton"
 import TextField from "@/components/ui/TextField"
 import { colors, radius, spacing, typography } from "@/constants/theme"
@@ -11,6 +14,26 @@ import Brand from "@/features/auth/components/Brand"
 export default function LoginScreen() {
   const [email, setEmail] = useState("")
   const [password, setPassword] = useState("")
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const signIn = useSession((state) => state.signIn)
+
+  async function handleLogin() {
+    if (!email.trim() || !password) {
+      setError("Vui lòng nhập email và mật khẩu.")
+      return
+    }
+    setLoading(true)
+    setError(null)
+    try {
+      await signIn(email, password)
+      router.replace("/(client)/(tabs)/home")
+    } catch (err) {
+      setError(getErrorMessage(err, "Đăng nhập thất bại."))
+    } finally {
+      setLoading(false)
+    }
+  }
 
   return (
     <Screen scroll>
@@ -38,8 +61,8 @@ export default function LoginScreen() {
       <View style={styles.form}>
         <Pressable
           onPress={() => {
-            setEmail("demo@carevia.vn")
-            setPassword("Carevia@123")
+            setEmail(ENV.DEMO_EMAIL)
+            setPassword(ENV.DEMO_PASSWORD)
           }}
           style={styles.demoAccount}
         >
@@ -49,7 +72,7 @@ export default function LoginScreen() {
           <View style={styles.demoCopy}>
             <Text style={styles.demoTitle}>Tài khoản trải nghiệm</Text>
             <Text style={styles.demoDescription}>
-              Nhấn để điền nhanh thông tin đăng nhập
+              {ENV.DEMO_EMAIL} · nhấn để điền nhanh
             </Text>
           </View>
           <Ionicons
@@ -60,7 +83,7 @@ export default function LoginScreen() {
         </Pressable>
         <TextField
           keyboardType="email-address"
-          label="Email"
+          label="Email hoặc tên đăng nhập"
           onChangeText={setEmail}
           placeholder="ban@example.com"
           value={email}
@@ -75,13 +98,12 @@ export default function LoginScreen() {
         <Pressable onPress={() => router.push("/(auth)/forgot-password")}>
           <Text style={styles.forgot}>Quên mật khẩu?</Text>
         </Pressable>
-        <PrimaryButton onPress={() => router.replace("/(client)/home")}>
+        {error ? <Text style={styles.error}>{error}</Text> : null}
+        <PrimaryButton loading={loading} onPress={handleLogin}>
           Đăng nhập
         </PrimaryButton>
-        <Pressable onPress={() => router.replace("/(client)/home")}>
-          <Text style={styles.demoLogin}>
-            Bỏ qua đăng nhập và xem giao diện
-          </Text>
+        <Pressable onPress={() => router.replace("/(client)/(tabs)/home")}>
+          <Text style={styles.demoLogin}>Khám phá với tư cách khách</Text>
         </Pressable>
       </View>
 
@@ -153,6 +175,14 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: "700",
     textAlign: "right",
+  },
+  error: {
+    padding: spacing.md,
+    borderRadius: radius.md,
+    backgroundColor: "#fff1f2",
+    color: colors.danger,
+    fontSize: 13,
+    lineHeight: 19,
   },
   demoLogin: {
     color: colors.primary,

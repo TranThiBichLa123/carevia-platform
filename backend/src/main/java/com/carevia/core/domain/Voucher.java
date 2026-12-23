@@ -72,7 +72,7 @@ public class Voucher extends BaseEntity {
         return status == VoucherStatus.ACTIVE
                 && now.isAfter(startDate)
                 && now.isBefore(endDate)
-                && usedQuantity < totalQuantity;
+                && (usedQuantity == null ? 0 : usedQuantity) < totalQuantity;
     }
 
     public void useVoucher() {

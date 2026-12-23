@@ -28,6 +28,7 @@ import com.carevia.core.repository.OrderRepository;
 import com.carevia.core.repository.StaffRepository;
 import com.carevia.core.repository.VoucherRepository;
 import com.carevia.shared.constant.DeviceStatus;
+import com.carevia.shared.constant.NotificationType;
 import com.carevia.shared.constant.Role;
 import com.carevia.shared.dto.request.chat.AttachmentRequest;
 import com.carevia.shared.dto.request.chat.CannedReplyRequest;
@@ -43,6 +44,7 @@ import com.carevia.shared.dto.response.chat.ConversationResponse;
 import com.carevia.shared.dto.response.chat.OrderCardResponse;
 import com.carevia.shared.dto.response.chat.ProductCardResponse;
 import com.carevia.shared.dto.response.chat.VoucherCardResponse;
+import com.carevia.shared.exception.InvalidRequestException;
 import com.carevia.shared.exception.ResourceNotFoundException;
 import com.carevia.shared.exception.UnauthorizedException;
 import com.carevia.shared.util.SecurityUtils;
@@ -52,8 +54,6 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
-import org.springframework.http.HttpStatus;
-import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -74,6 +74,7 @@ public class ChatService {
     private final VoucherRepository voucherRepository;
     private final CannedReplyRepository cannedReplyRepository;
     private final StaffRepository staffRepository;
+    private final NotificationService notificationService;
 
     public ChatService(
             AccountRepository accountRepository,
@@ -85,7 +86,8 @@ public class ChatService {
             OrderRepository orderRepository,
             VoucherRepository voucherRepository,
             CannedReplyRepository cannedReplyRepository,
-            StaffRepository staffRepository) {
+            StaffRepository staffRepository,
+            NotificationService notificationService) {
         this.accountRepository = accountRepository;
         this.brandRepository = brandRepository;
         this.conversationRepository = conversationRepository;
@@ -96,6 +98,7 @@ public class ChatService {
         this.voucherRepository = voucherRepository;
         this.cannedReplyRepository = cannedReplyRepository;
         this.staffRepository = staffRepository;
+        this.notificationService = notificationService;
     }
 
     @Transactional
@@ -153,7 +156,7 @@ public class ChatService {
                     .orElseThrow(() -> new ResourceNotFoundException("Staff not found"));
             if (staff.getBrand() == null
                     || !staff.getBrand().getId().equals(conversation.getBrand().getId())) {
-                throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                throw new InvalidRequestException(
                         "Chỉ phân công được nhân viên thuộc cùng thương hiệu");
             }
             conversation.setAssignedStaff(staff);
@@ -219,7 +222,7 @@ public class ChatService {
         Account account = currentAccount();
         ChatConversationEntity conversation = requireConversationAccess(request.getConversationId(), account);
         if (request.getType() != null && request.getType() != ChatMessage.MessageType.CHAT) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Only chat messages can be sent");
+            throw new InvalidRequestException("Only chat messages can be sent");
         }
 
         MessageSender sender = account.getRole() == Role.CLIENT
@@ -270,11 +273,11 @@ public class ChatService {
         Long brandId = conversation.getBrand().getId();
         for (Device device : devices) {
             if (device.getBrand() == null || !brandId.equals(device.getBrand().getId())) {
-                throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                throw new InvalidRequestException(
                         "Sản phẩm không thuộc thương hiệu của hội thoại này");
             }
-            if (device.getStatus() == DeviceStatus.INACTIVE) {
-                throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+            if (device.getDeletedAt() != null || device.getStatus() == DeviceStatus.INACTIVE) {
+                throw new InvalidRequestException(
                         "Không thể gửi sản phẩm đã ngừng kinh doanh");
             }
         }
@@ -366,6 +369,7 @@ public class ChatService {
                 String like = "%" + keyword.trim().toLowerCase() + "%";
                 predicates.add(cb.or(
                         cb.like(cb.lower(root.get("name")), like),
+                        cb.like(cb.lower(root.get("sku")), like),
                         cb.like(cb.lower(root.get("description")), like)));
             }
             if (minPrice != null) {
@@ -435,14 +439,26 @@ public class ChatService {
     }
 
     @Transactional
+    public CannedReplyResponse updateCannedReply(Long replyId, CannedReplyRequest request) {
+        CannedReplyEntity reply = requireOwnCannedReply(replyId);
+        reply.setTitle(request.getTitle().trim());
+        reply.setContent(request.getContent().trim());
+        return toCannedReplyResponse(cannedReplyRepository.save(reply));
+    }
+
+    @Transactional
     public void deleteCannedReply(Long replyId) {
+        cannedReplyRepository.delete(requireOwnCannedReply(replyId));
+    }
+
+    private CannedReplyEntity requireOwnCannedReply(Long replyId) {
         Brand brand = staffBrandAccessService.requireCurrentStaffBrand();
         CannedReplyEntity reply = cannedReplyRepository.findById(replyId)
-                .orElseThrow(() -> new ResourceNotFoundException("Canned reply not found"));
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy câu trả lời mẫu"));
         if (!reply.getBrand().getId().equals(brand.getId())) {
-            throw new UnauthorizedException("You can only delete canned replies of your own brand");
+            throw new UnauthorizedException("Bạn chỉ được sửa/xóa câu trả lời mẫu của thương hiệu mình");
         }
-        cannedReplyRepository.delete(reply);
+        return reply;
     }
 
     private ChatMessageEntity baseMessage(
@@ -477,9 +493,62 @@ public class ChatService {
         applySenderStatus(conversation, sender);
         conversationRepository.save(conversation);
 
+        dispatchChatNotificationSafely(conversation, message, sender, lastMessagePreview);
+
         ChatResponse response = toChatResponse(message);
         response.setClientTempId(clientTempId);
         return response;
+    }
+
+    private void dispatchChatNotificationSafely(
+            ChatConversationEntity conversation,
+            ChatMessageEntity message,
+            MessageSender sender,
+            String preview) {
+        if (notificationService == null) {
+            return;
+        }
+        try {
+            String snippet = preview != null && preview.length() > 120
+                    ? preview.substring(0, 117) + "..."
+                    : (preview != null ? preview : "Tin nhắn mới");
+            String msgKey = message.getId() != null ? String.valueOf(message.getId()) : String.valueOf(System.nanoTime());
+
+            if (sender == MessageSender.BRAND && conversation.getClient() != null) {
+                String brandName = conversation.getBrand() != null ? conversation.getBrand().getName() : "Thương hiệu";
+                notificationService.sendRealtimeNotification(
+                        conversation.getClient().getId(),
+                        "CHAT_MSG_" + msgKey + "_CLIENT_" + conversation.getClient().getId(),
+                        "Tin nhắn mới từ " + brandName,
+                        snippet,
+                        NotificationType.CHAT_MESSAGE,
+                        "CHAT_CONVERSATION",
+                        conversation.getId(),
+                        "/client/chat?conversationId=" + conversation.getId()
+                );
+            } else if (sender == MessageSender.CLIENT && conversation.getBrand() != null) {
+                String clientName = conversation.getClient() != null ? conversation.getClient().getUsername() : "Khách hàng";
+                List<Staff> brandStaffs = staffRepository.findApprovedByBrandIdWithAccount(conversation.getBrand().getId());
+                if (brandStaffs != null) {
+                    for (Staff staff : brandStaffs) {
+                        if (staff.getAccount() != null) {
+                            notificationService.sendRealtimeNotification(
+                                    staff.getAccount().getId(),
+                                    "CHAT_MSG_" + msgKey + "_STAFF_" + staff.getAccount().getId(),
+                                    "Tin nhắn mới từ " + clientName,
+                                    snippet,
+                                    NotificationType.CHAT_MESSAGE,
+                                    "CHAT_CONVERSATION",
+                                    conversation.getId(),
+                                    "/staff/chat?conversationId=" + conversation.getId()
+                            );
+                        }
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+            // Notification delivery error must never interrupt chat message persistence (UC08/UC09)
+        }
     }
 
     /** Khách nhắn → chờ phản hồi; shop trả lời → mở lại nếu đang chờ */
@@ -518,7 +587,7 @@ public class ChatService {
 
     private void requireOrderInConversation(ChatConversationEntity conversation, Order order) {
         if (!order.getAccount().getId().equals(conversation.getClient().getId())) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+            throw new InvalidRequestException(
                     "Đơn hàng không thuộc khách hàng của hội thoại này");
         }
         Long brandId = conversation.getBrand().getId();
@@ -527,14 +596,14 @@ public class ChatService {
                 .filter(device -> device != null && device.getBrand() != null)
                 .anyMatch(device -> brandId.equals(device.getBrand().getId()));
         if (!belongsToBrand) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+            throw new InvalidRequestException(
                     "Đơn hàng không chứa sản phẩm của thương hiệu này");
         }
     }
 
     private void requireVoucherForBrand(Long brandId, Voucher voucher) {
-        if (!voucher.isValid()) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+        if (voucher.getDeletedAt() != null || !voucher.isValid()) {
+            throw new InvalidRequestException(
                     "Voucher đã hết hạn hoặc hết lượt sử dụng");
         }
         boolean global = voucher.getApplicableDevice() == null;
@@ -542,7 +611,7 @@ public class ChatService {
                 && voucher.getApplicableDevice().getBrand() != null
                 && brandId.equals(voucher.getApplicableDevice().getBrand().getId());
         if (!global && !ownBrand) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+            throw new InvalidRequestException(
                     "Voucher không áp dụng cho thương hiệu này");
         }
     }
@@ -679,7 +748,10 @@ public class ChatService {
                 .minOrderValue(voucher.getMinOrderValue())
                 .maxDiscount(voucher.getMaxDiscount())
                 .endDate(voucher.getEndDate())
-                .valid(voucher.isValid())
+                .applicableDeviceName(voucher.getApplicableDevice() != null
+                        ? voucher.getApplicableDevice().getName()
+                        : null)
+                .valid(voucher.getDeletedAt() == null && voucher.isValid())
                 .build();
     }
 

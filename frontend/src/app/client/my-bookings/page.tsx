@@ -48,6 +48,8 @@ const MyBookings = () => {
                     ? (b.appointmentDate ? `${b.appointmentDate}T${b.session.endTime}` : b.session.endTime)
                     : b.endTime || '',
                 status: mapBookingStatus(b.status),
+                rawStatus: b.status,
+                refundStatus: b.refundStatus || null,
                 price: b.totalPrice || b.price || 0,
                 image: b.device?.image || b.image || '',
                 customerNote: b.customerNote || '',
@@ -177,16 +179,38 @@ const MyBookings = () => {
                                         </div>
                                     </div>
                                 </div>
-                                {/* Footer action */}
-                                <div className="bg-gray-50 px-5 py-3 border-t border-gray-100 flex justify-between items-center">
-                                    <div className="text-[12px] font-bold text-gray-900">
-                                        Phí: {booking.price > 0 ? (
-                                            <span>
-                                                {Number(booking.price).toLocaleString('vi-VN')}
-                                                <span className="text-[10px] ml-0.5 font-medium underline">đ</span>
+                                    {/* Footer action */}
+                                <div className="bg-gray-50 px-5 py-3 border-t border-gray-100 flex flex-wrap justify-between items-center gap-3">
+                                    <div className="flex flex-wrap items-center gap-3">
+                                        <div className="text-[12px] font-bold text-gray-900">
+                                            Phí: {booking.price > 0 ? (
+                                                <span>
+                                                    {Number(booking.price).toLocaleString('vi-VN')}
+                                                    <span className="text-[10px] ml-0.5 font-medium underline">đ</span>
+                                                </span>
+                                            ) : (
+                                                <span className="text-primary">MIỄN PHÍ</span>
+                                            )}
+                                        </div>
+                                        {booking.refundStatus && (
+                                            <span
+                                                className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${
+                                                    booking.refundStatus === 'SUCCESS'
+                                                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                                        : booking.refundStatus === 'FAILED'
+                                                            ? 'bg-red-50 text-red-700 border-red-200'
+                                                            : booking.refundStatus === 'APPROVED' || booking.refundStatus === 'PROCESSING'
+                                                                ? 'bg-blue-50 text-blue-700 border-blue-200'
+                                                                : 'bg-amber-50 text-amber-700 border-amber-200'
+                                                }`}
+                                            >
+                                                {booking.refundStatus === 'REQUESTED' && 'Hoàn tiền: Chờ duyệt'}
+                                                {booking.refundStatus === 'APPROVED' && 'Hoàn tiền: Đã duyệt'}
+                                                {booking.refundStatus === 'PROCESSING' && 'Hoàn tiền: Đang xử lý'}
+                                                {booking.refundStatus === 'SUCCESS' && 'Đã hoàn tiền'}
+                                                {booking.refundStatus === 'FAILED' && 'Hoàn tiền bị từ chối'}
+                                                {booking.refundStatus === 'CANCELLED' && 'Hoàn tiền đã hủy'}
                                             </span>
-                                        ) : (
-                                            <span className="text-primary">MIỄN PHÍ</span>
                                         )}
                                     </div>
                                     <div className="flex gap-4">

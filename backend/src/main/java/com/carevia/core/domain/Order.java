@@ -8,6 +8,7 @@ import com.carevia.shared.entity.BaseEntity;
 import com.carevia.shared.exception.InvalidStatusException;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -100,6 +101,15 @@ public class Order extends BaseEntity {
     @Column(name = "cancel_reason", length = 500)
     private String cancelReason;
 
+    @Column(name = "paid_at")
+    private Instant paidAt;
+
+    @Column(name = "shipped_at")
+    private Instant shippedAt;
+
+    @Column(name = "completed_at")
+    private Instant completedAt;
+
     public void addItem(OrderItem item) {
         items.add(item);
         item.setOrder(this);
@@ -112,6 +122,7 @@ public class Order extends BaseEntity {
         this.status = OrderStatus.PAID;
         this.paymentStatus = PaymentStatus.SUCCESS;
         this.paymentTransactionId = transactionId;
+        this.paidAt = Instant.now();
         if (this.voucher != null) {
             this.voucher.useVoucher();
         }
@@ -122,6 +133,9 @@ public class Order extends BaseEntity {
             throw new InvalidStatusException("Can only process PAID orders");
         }
         this.status = OrderStatus.PROCESSING;
+        if (this.shippedAt == null) {
+            this.shippedAt = Instant.now();
+        }
     }
 
     public void startShipping() {
@@ -129,13 +143,21 @@ public class Order extends BaseEntity {
             throw new InvalidStatusException("Can only ship PROCESSING orders");
         }
         this.status = OrderStatus.SHIPPING;
+        if (this.shippedAt == null) {
+            this.shippedAt = Instant.now();
+        }
     }
 
     public void complete() {
+        complete(Instant.now());
+    }
+
+    public void complete(Instant completedAt) {
         if (this.status != OrderStatus.SHIPPING && this.status != OrderStatus.PROCESSING) {
             throw new InvalidStatusException("Can only complete SHIPPING or PROCESSING orders");
         }
         this.status = OrderStatus.COMPLETED;
+        this.completedAt = completedAt != null ? completedAt : Instant.now();
     }
 
     public void cancel() {
@@ -162,6 +184,26 @@ public class Order extends BaseEntity {
     public void failPayment() {
         this.status = OrderStatus.FAILED;
         this.paymentStatus = PaymentStatus.FAILED;
+    }
+
+    public void expireUnpaid() {
+        if (this.status != OrderStatus.PENDING_PAYMENT) {
+            return;
+        }
+        this.status = OrderStatus.CANCELLED;
+        this.paymentStatus = PaymentStatus.TIMEOUT;
+        this.cancelReason = "Tự động hủy do quá thời hạn thanh toán 24 giờ";
+    }
+
+    public void expireUnshipped(long timeoutDays) {
+        if (this.status != OrderStatus.PAID) {
+            return;
+        }
+        this.status = OrderStatus.CANCELLED;
+        this.cancelReason = "Tự động hủy do cửa hàng không xử lý giao hàng trong " + timeoutDays + " ngày";
+        if (this.voucher != null && this.paymentStatus == PaymentStatus.SUCCESS) {
+            this.voucher.returnVoucher();
+        }
     }
 
     public void calculateTotals() {

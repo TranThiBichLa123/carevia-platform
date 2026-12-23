@@ -54,4 +54,10 @@ public class Notification extends BaseEntity {
     @Column(name = "notification_type", length = 100)
     private String notificationType;
 
+    @Column(name = "event_id", unique = true, length = 150)
+    private String eventId;
+
+    @Column(name = "delivery_status", length = 30)
+    private String deliveryStatus;
+
 }

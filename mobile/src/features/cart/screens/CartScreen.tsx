@@ -2,8 +2,10 @@ import { Ionicons } from "@expo/vector-icons"
 import { router } from "expo-router"
 import { useState } from "react"
 import {
-  Image,
+  ActivityIndicator,
+  Alert,
   Pressable,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
@@ -12,118 +14,226 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context"
 import ScreenHeader from "@/components/layout/ScreenHeader"
 import Card from "@/components/ui/Card"
-import { assets } from "@/constants/assets"
+import RemoteImage from "@/components/ui/RemoteImage"
+import {
+  EmptyBlock,
+  ErrorState,
+  LoadingState,
+  LoginRequired,
+} from "@/components/ui/StateViews"
 import { colors, radius, spacing } from "@/constants/theme"
-
-const lines = [
-  {
-    id: "led",
-    name: "Mặt Nạ LED 7 Màu Trẻ Hóa",
-    price: 120,
-    image: assets.productLed,
-  },
-  {
-    id: "roller",
-    name: "Thanh Lăn Xóa Nhăn Age-Stop",
-    price: 25,
-    image: assets.productRoller,
-  },
-]
+import { useApi } from "@/hooks/useApi"
+import { formatCurrency } from "@/lib/format"
+import { useSession } from "@/lib/store"
+import { getErrorMessage } from "@/services/api/client"
+import { cartApi } from "@/services/api/shopping.api"
+import type { Cart } from "@/services/api/types"
 
 export default function CartScreen() {
-  const [quantities, setQuantities] = useState<Record<string, number>>({
-    led: 1,
-    roller: 1,
-  })
-  const subtotal = lines.reduce(
-    (sum, item) => sum + item.price * quantities[item.id],
+  const authenticated = useSession((state) => state.status === "authenticated")
+  const setCartCount = useSession((state) => state.setCartCount)
+  const [pending, setPending] = useState<number | null>(null)
+  const { data: cart, setData, loading, error, refresh, refreshing } = useApi(
+    async () => {
+      const result = await cartApi.get()
+      setCartCount(result.totalItems)
+      return result
+    },
+    [],
+    { enabled: authenticated },
+  )
+
+  function applyCart(next: Cart) {
+    setData(next)
+    setCartCount(next.totalItems)
+  }
+
+  async function update(deviceId: number, quantity: number) {
+    setPending(deviceId)
+    try {
+      applyCart(await cartApi.updateQuantity(deviceId, quantity))
+    } catch (err) {
+      Alert.alert("Không cập nhật được số lượng", getErrorMessage(err))
+    } finally {
+      setPending(null)
+    }
+  }
+
+  function remove(deviceId: number, name: string) {
+    Alert.alert("Xóa khỏi giỏ hàng?", name, [
+      { text: "Hủy", style: "cancel" },
+      {
+        text: "Xóa",
+        style: "destructive",
+        onPress: async () => {
+          setPending(deviceId)
+          try {
+            applyCart(await cartApi.remove(deviceId))
+          } catch (err) {
+            Alert.alert("Không xóa được", getErrorMessage(err))
+          } finally {
+            setPending(null)
+          }
+        },
+      },
+    ])
+  }
+
+  function clearCart() {
+    Alert.alert("Xóa toàn bộ giỏ hàng?", undefined, [
+      { text: "Hủy", style: "cancel" },
+      {
+        text: "Xóa hết",
+        style: "destructive",
+        onPress: async () => {
+          try {
+            applyCart(await cartApi.clear())
+          } catch (err) {
+            Alert.alert("Không xóa được", getErrorMessage(err))
+          }
+        },
+      },
+    ])
+  }
+
+  const items = cart?.items ?? []
+  const savings = items.reduce(
+    (sum, item) =>
+      sum +
+      Math.max(0, (item.originalPrice ?? item.devicePrice) - item.devicePrice) * item.quantity,
     0,
   )
-  const tax = subtotal * 0.08
-
-  function update(id: string, delta: number) {
-    setQuantities((current) => ({
-      ...current,
-      [id]: Math.max(1, current[id] + delta),
-    }))
-  }
 
   return (
     <SafeAreaView edges={["top"]} style={styles.safeArea}>
       <ScrollView
         contentContainerStyle={styles.content}
+        refreshControl={
+          authenticated ? (
+            <RefreshControl colors={[colors.primary]} onRefresh={refresh} refreshing={refreshing} />
+          ) : undefined
+        }
         showsVerticalScrollIndicator={false}
       >
-        <ScreenHeader back subtitle="2 sản phẩm" title="Giỏ hàng" />
+        <ScreenHeader
+          action={
+            items.length ? (
+              <Pressable hitSlop={8} onPress={clearCart}>
+                <Text style={styles.removeText}>Xóa hết</Text>
+              </Pressable>
+            ) : undefined
+          }
+          back
+          subtitle={`${cart?.totalItems ?? 0} sản phẩm`}
+          title="Giỏ hàng"
+        />
 
-        <Card style={styles.itemsCard}>
-          {lines.map((item, index) => (
-            <View
-              key={item.id}
-              style={[styles.line, index > 0 && styles.lineBorder]}
-            >
-              <Image source={item.image} style={styles.image} />
-              <View style={styles.lineCopy}>
-                <Text numberOfLines={2} style={styles.lineName}>
-                  {item.name}
+        {!authenticated ? (
+          <LoginRequired description="Đăng nhập để thêm thiết bị vào giỏ và thanh toán." />
+        ) : loading ? (
+          <LoadingState />
+        ) : error ? (
+          <ErrorState message={error} onRetry={refresh} />
+        ) : !items.length ? (
+          <EmptyBlock
+            action="Mua sắm ngay"
+            description="Hãy chọn thiết bị chăm sóc da phù hợp với bạn."
+            icon="bag-outline"
+            onPress={() => router.push("/(client)/devices")}
+            title="Giỏ hàng đang trống"
+          />
+        ) : (
+          <>
+            <Card style={styles.itemsCard}>
+              {items.map((item, index) => (
+                <View
+                  key={item.id}
+                  style={[styles.line, index > 0 && styles.lineBorder]}
+                >
+                  <Pressable
+                    onPress={() =>
+                      router.push({
+                        pathname: "/(client)/product-detail",
+                        params: { id: item.deviceId },
+                      })
+                    }
+                  >
+                    <RemoteImage style={styles.image} uri={item.deviceImage} />
+                  </Pressable>
+                  <View style={styles.lineCopy}>
+                    <Text numberOfLines={2} style={styles.lineName}>
+                      {item.deviceName}
+                    </Text>
+                    <Text style={styles.linePrice}>{formatCurrency(item.devicePrice)}</Text>
+                    <Pressable
+                      onPress={() => remove(item.deviceId, item.deviceName)}
+                      style={styles.remove}
+                    >
+                      <Ionicons color={colors.danger} name="trash-outline" size={14} />
+                      <Text style={styles.removeText}>Xóa</Text>
+                    </Pressable>
+                  </View>
+                  <View style={styles.stepper}>
+                    {pending === item.deviceId ? (
+                      <ActivityIndicator color={colors.primary} size="small" />
+                    ) : (
+                      <>
+                        <Pressable
+                          disabled={item.quantity <= 1}
+                          hitSlop={6}
+                          onPress={() => update(item.deviceId, item.quantity - 1)}
+                        >
+                          <Ionicons
+                            color={item.quantity <= 1 ? colors.border : colors.staffPrimary}
+                            name="remove"
+                            size={18}
+                          />
+                        </Pressable>
+                        <Text style={styles.quantity}>{item.quantity}</Text>
+                        <Pressable
+                          disabled={item.stock != null && item.quantity >= item.stock}
+                          hitSlop={6}
+                          onPress={() => update(item.deviceId, item.quantity + 1)}
+                        >
+                          <Ionicons color={colors.staffPrimary} name="add" size={18} />
+                        </Pressable>
+                      </>
+                    )}
+                  </View>
+                </View>
+              ))}
+            </Card>
+
+            <Card style={styles.summary}>
+              <Text style={styles.summaryTitle}>Tổng giỏ hàng</Text>
+              <SummaryRow label="Tạm tính" value={formatCurrency(cart?.totalAmount)} />
+              {savings > 0 ? (
+                <SummaryRow label="Bạn tiết kiệm" success value={`-${formatCurrency(savings)}`} />
+              ) : null}
+              <SummaryRow label="Vận chuyển" success value="Miễn phí" />
+              <View style={styles.freeShip}>
+                <Ionicons color={colors.success} name="gift-outline" size={19} />
+                <Text style={styles.freeShipText}>
+                  Nhập mã giảm giá ở bước thanh toán
                 </Text>
-                <Text style={styles.linePrice}>${item.price.toFixed(2)}</Text>
-                <Pressable style={styles.remove}>
-                  <Ionicons
-                    color={colors.danger}
-                    name="trash-outline"
-                    size={14}
-                  />
-                  <Text style={styles.removeText}>Xóa</Text>
-                </Pressable>
               </View>
-              <View style={styles.stepper}>
-                <Pressable onPress={() => update(item.id, -1)}>
-                  <Ionicons
-                    color={colors.staffPrimary}
-                    name="remove"
-                    size={18}
-                  />
-                </Pressable>
-                <Text style={styles.quantity}>{quantities[item.id]}</Text>
-                <Pressable onPress={() => update(item.id, 1)}>
-                  <Ionicons color={colors.staffPrimary} name="add" size={18} />
-                </Pressable>
+              <View style={styles.totalRow}>
+                <Text style={styles.totalLabel}>Tổng cộng</Text>
+                <Text style={styles.totalValue}>{formatCurrency(cart?.totalAmount)}</Text>
               </View>
-            </View>
-          ))}
-        </Card>
-
-        <Card style={styles.summary}>
-          <Text style={styles.summaryTitle}>Tổng giỏ hàng</Text>
-          <SummaryRow label="Tạm tính" value={`$${subtotal.toFixed(2)}`} />
-          <SummaryRow label="Vận chuyển" success value="Miễn phí" />
-          <SummaryRow label="Thuế" value={`$${tax.toFixed(2)}`} />
-          <View style={styles.freeShip}>
-            <Ionicons color={colors.success} name="gift-outline" size={19} />
-            <Text style={styles.freeShipText}>
-              Bạn đủ điều kiện miễn phí vận chuyển
-            </Text>
-          </View>
-          <View style={styles.totalRow}>
-            <Text style={styles.totalLabel}>Tổng cộng</Text>
-            <Text style={styles.totalValue}>
-              ${(subtotal + tax).toFixed(2)}
-            </Text>
-          </View>
-          <Pressable
-            onPress={() => router.push("/(client)/checkout")}
-            style={styles.checkout}
-          >
-            <Text style={styles.checkoutText}>Tiến hành thanh toán</Text>
-            <Ionicons
-              color={colors.background}
-              name="arrow-forward"
-              size={19}
-            />
-          </Pressable>
-          <Text style={styles.secure}>Thanh toán an toàn · Mã hóa SSL</Text>
-        </Card>
+              <Pressable
+                onPress={() =>
+                  router.push({ pathname: "/(client)/checkout", params: { source: "cart" } })
+                }
+                style={styles.checkout}
+              >
+                <Text style={styles.checkoutText}>Tiến hành thanh toán</Text>
+                <Ionicons color={colors.background} name="arrow-forward" size={19} />
+              </Pressable>
+              <Text style={styles.secure}>Thanh toán an toàn qua ZaloPay</Text>
+            </Card>
+          </>
+        )}
 
         <Pressable
           onPress={() => router.replace("/(client)/(tabs)/home")}

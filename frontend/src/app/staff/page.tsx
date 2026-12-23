@@ -158,7 +158,7 @@ export default function StaffStatisticsPage() {
                                 <Card className="overflow-hidden border-gray-100/70 shadow-sm border-l-4 border-l-emerald-500 transition-all duration-300 hover:shadow-md">
                                     <CardContent className="p-5 flex items-center justify-between">
                                         <div className="space-y-1">
-                                            <p className="text-[13px] font-medium text-gray-500">Tổng doanh thu tích lũy</p>
+                                            <p className="text-[13px] font-medium text-gray-500">Tổng doanh thu tích lũy (Booking & Device)</p>
                                             <h3 className="text-2xl font-bold tracking-tight text-gray-900">
                                                 <PriceFormatter amount={dashboard?.totalRevenue || 0} />
                                             </h3>

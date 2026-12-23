@@ -1,10 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import type { CSSProperties } from "react";
 import {
+  Bell,
   Building2,
   CalendarCheck2,
   ChartColumnBig,
@@ -17,13 +18,15 @@ import {
   X,
   LayoutDashboard,
   LogOut,
-  MessagesSquare
+  MessagesSquare,
+  RotateCcw,
 } from "lucide-react";
 import { toast } from "sonner";
 import { useIsMobile } from "@/hooks/use-mobile";
 import authApi from "@/lib/authApi";
 import { cn } from "@/lib/utils";
 import { useUserStore } from "@/lib/store";
+import { notificationApi } from "@/lib/notificationApi";
 
 const staffSections = [
   {
@@ -52,6 +55,11 @@ const staffSections = [
     icon: ClipboardList,
   },
   {
+    title: "Trả hàng & Hoàn tiền",
+    href: "/staff/refunds",
+    icon: RotateCcw,
+  },
+  {
     title: "Phiên trải nghiệm",
     href: "/staff/sessions",
     icon: Layers3,
@@ -67,6 +75,11 @@ const staffSections = [
     title: "Tin nhắn",
     href: "/staff/chat",
     icon: MessagesSquare,
+  },
+  {
+    title: "Thông báo",
+    href: "/staff/notifications",
+    icon: Bell,
   },
 
   {
@@ -84,6 +97,34 @@ export default function StaffLayout({ children }: { children: React.ReactNode })
   const [isDesktopSidebarOpen, setIsDesktopSidebarOpen] = useState(true);
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
+  const [unreadNotifications, setUnreadNotifications] = useState(0);
+  const prevUnreadRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (!isAuthenticated || authUser?.role !== "STAFF") return;
+    const loadCount = async () => {
+      try {
+        const count = await notificationApi.getUnreadCount();
+        if (prevUnreadRef.current !== null && count > prevUnreadRef.current) {
+          toast.info(`Có ${count - prevUnreadRef.current} thông báo mới cho Brand Staff`);
+        }
+        prevUnreadRef.current = count;
+        setUnreadNotifications(count);
+      } catch {
+        // silent
+      }
+    };
+    void loadCount();
+    const timer = setInterval(loadCount, 15000);
+    const handleNotificationsUpdated = () => {
+      void loadCount();
+    };
+    window.addEventListener("staff-notifications-updated", handleNotificationsUpdated);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("staff-notifications-updated", handleNotificationsUpdated);
+    };
+  }, [isAuthenticated, authUser?.role]);
 
   const isSidebarOpen = isMobile ? isMobileSidebarOpen : isDesktopSidebarOpen;
   const sidebarWidth = isDesktopSidebarOpen ? "16rem" : "5rem";
@@ -258,7 +299,14 @@ export default function StaffLayout({ children }: { children: React.ReactNode })
                     title={!isDesktopSidebarOpen ? item.title : undefined} // Hiện tooltip tên menu khi thu gọn
                   >
                     <Icon className="size-4 shrink-0" />
-                    {(isMobile || isDesktopSidebarOpen) && <span className="truncate">{item.title}</span>}
+                    {(isMobile || isDesktopSidebarOpen) && (
+                      <span className="truncate flex-1">{item.title}</span>
+                    )}
+                    {item.href === "/staff/notifications" && unreadNotifications > 0 && (
+                      <span className="ml-auto rounded-full bg-[#FFE500] px-1.5 py-0.5 text-[10px] font-bold text-[#052962] leading-none">
+                        {unreadNotifications > 99 ? "99+" : unreadNotifications}
+                      </span>
+                    )}
                   </Link>
                 );
           })}

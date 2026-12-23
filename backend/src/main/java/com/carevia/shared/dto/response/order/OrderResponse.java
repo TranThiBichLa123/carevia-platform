@@ -40,7 +40,13 @@ public class OrderResponse {
     private String customerNote;
     private String cancelReason;
     private RefundStatus refundStatus;
+    private Instant paidAt;
+    private Instant shippedAt;
+    private Instant completedAt;
+    private Instant shippingDeadlineAt;
+    private Instant autoCompleteAt;
     private Instant createdAt;
+    private Instant updatedAt;
 
     @Data @Builder @NoArgsConstructor @AllArgsConstructor
     public static class OrderItemInfo {

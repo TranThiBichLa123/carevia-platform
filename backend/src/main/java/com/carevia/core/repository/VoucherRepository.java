@@ -35,13 +35,16 @@ public interface VoucherRepository extends JpaRepository<Voucher, Long>, JpaSpec
     List<Voucher> findByStatusAndEndDateAfter(VoucherStatus status, Instant now);
 
     // Voucher còn hiệu lực mà brand có thể gửi trong chat: voucher toàn sàn hoặc gắn với sản phẩm của brand
+    // LEFT JOIN tường minh để không loại mất voucher toàn sàn (applicableDevice = null)
     @org.springframework.data.jpa.repository.Query("""
             SELECT v FROM Voucher v
-            WHERE v.status = com.carevia.shared.constant.VoucherStatus.ACTIVE
+            LEFT JOIN v.applicableDevice d
+            WHERE v.deletedAt IS NULL
+              AND v.status = com.carevia.shared.constant.VoucherStatus.ACTIVE
               AND v.startDate <= :now
               AND v.endDate > :now
-              AND v.usedQuantity < v.totalQuantity
-              AND (v.applicableDevice IS NULL OR v.applicableDevice.brand.id = :brandId)
+              AND COALESCE(v.usedQuantity, 0) < v.totalQuantity
+              AND (d IS NULL OR d.brand.id = :brandId)
             ORDER BY v.endDate ASC
             """)
     List<Voucher> findSendableForBrand(
