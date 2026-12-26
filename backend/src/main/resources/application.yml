@@ -104,5 +104,18 @@ logging:
 
 #Gemini AI
 gemini:
-  api-key: ${GEMINI_API_KEY}
-  model: gemini-2.5-flash
+  api-key: ${GEMINI_API_KEY:}
+  model: ${GEMINI_MODEL:gemini-2.5-flash}
+  embedding-model: ${GEMINI_EMBEDDING_MODEL:text-embedding-004}
+
+# RAG Configuration
+rag:
+  embedding:
+    enabled: ${RAG_EMBEDDING_ENABLED:true}
+  chunk-size: 600
+  chunk-overlap: 100
+  top-k: 5
+  max-context-chars: 4000
+  semantic-weight: 0.65
+  min-score: 0.20
+  high-confidence-score: 0.45

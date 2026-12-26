@@ -7,7 +7,9 @@ import com.carevia.shared.constant.OrderStatus;
 import org.springframework.stereotype.Service;
 import com.carevia.user.entity.Account;
 import com.carevia.ai.entity.AiMessage;
+import com.carevia.shared.constant.aichatbot.AiIntentGroup;
 import com.carevia.shared.constant.aichatbot.AiMessageRole;
+import com.carevia.shared.constant.aichatbot.AiResponseType;
 import com.carevia.shared.constant.aichatbot.BookingIntent;
 import com.carevia.shared.constant.aichatbot.VoucherIntent;
 import com.carevia.user.entity.Client;
@@ -333,6 +335,7 @@ ActionConfirmationService actionConfirmationService ) {
                 // 3. XỬ LÝ CHATBOT
                 // ==========================================
 
+                long startNs = System.nanoTime();
                 AiChatResponse result;
 
                 try {
@@ -348,8 +351,10 @@ ActionConfirmationService actionConfirmationService ) {
                         throw e;
                 }
 
+                int latencyMs = (int) Math.max(0L, (System.nanoTime() - startNs) / 1_000_000L);
+
                 // ==========================================
-                // 4. LƯU ASSISTANT MESSAGE
+                // 4. LƯU ASSISTANT MESSAGE + TELEMETRY
                 // ==========================================
 
                 List<Long> suggestedDeviceIds = List.of();
@@ -362,10 +367,23 @@ ActionConfirmationService actionConfirmationService ) {
                                         .toList();
                 }
 
+                boolean usedGemini = Boolean.TRUE.equals(result.getUsedGemini());
+                String modelName = usedGemini ? geminiService.getModel() : null;
+                String promptVersion = result.getCitations() != null && !result.getCitations().isEmpty()
+                                ? RagService.PROMPT_VERSION
+                                : null;
+                AiResponseType responseType = result.getResponseType() != null
+                                ? result.getResponseType()
+                                : AiResponseType.ANSWER;
+
                 aiConversationService.saveAssistantMessage(
                                 conversation,
                                 result.getReply(),
-                                suggestedDeviceIds);
+                                suggestedDeviceIds,
+                                responseType,
+                                modelName,
+                                promptVersion,
+                                latencyMs);
 
                 // ==========================================
                 // 5. TRẢ RESPONSE
@@ -378,6 +396,28 @@ ActionConfirmationService actionConfirmationService ) {
                         Long conversationId,
                         String message,
                         String email) {
+
+                // =====================================================
+                // 0. ACTION CONFIRMATION (chạy trước SIMPLE/BUSINESS/GEMINI)
+                // Để các câu ngắn như "ok", "xác nhận", "đồng ý" được xử lý đúng
+                // =====================================================
+
+                String confirmationAnswer = actionConfirmationService
+                                .handleConfirmation(
+                                                conversationId,
+                                                email,
+                                                message);
+
+                if (confirmationAnswer != null
+                                && !confirmationAnswer.isBlank()) {
+
+                        return AiChatResponse.text(
+                                        conversationId,
+                                        confirmationAnswer,
+                                        AiIntentGroup.BUSINESS,
+                                        false,
+                                        AiResponseType.ANSWER);
+                }
 
                 // =====================================================
                 // 1. SIMPLE INTENT - KHÔNG GEMINI
@@ -398,12 +438,18 @@ ActionConfirmationService actionConfirmationService ) {
                                         answerReferencedDeviceQuestion(
                                                         referencedDeviceId,
                                                         message,
-                                                        email));
+                                                        email),
+                                        AiIntentGroup.AI_REQUIRED,
+                                        true,
+                                        AiResponseType.ANSWER);
                 }
                 if (simpleResponse != null) {
                         return AiChatResponse.text(
                                         conversationId,
-                                        simpleResponse);
+                                        simpleResponse,
+                                        AiIntentGroup.SIMPLE,
+                                        false,
+                                        AiResponseType.ANSWER);
                 }
 
                 Account account = accountRepository
@@ -423,73 +469,53 @@ ActionConfirmationService actionConfirmationService ) {
                                         conversationId,
                                         answerOrderQuestion(
                                                         account.getId(),
-                                                        orderIntent));
+                                                        orderIntent),
+                                        AiIntentGroup.BUSINESS,
+                                        false,
+                                        AiResponseType.ANSWER);
                 }
 
                 // =====================================================
-// 3. BOOKING ACTION - CẦN CONFIRMATION
-// =====================================================
+                // 3. BOOKING ACTION - CẦN CONFIRMATION (KHÔNG GEMINI)
+                // =====================================================
 
-String bookingActionAnswer =
-        handleBookingActionRequest(
-                conversationId,
-                message,
-                email
-        );
+                String bookingActionAnswer = handleBookingActionRequest(
+                                conversationId,
+                                message,
+                                email);
 
-if (bookingActionAnswer != null
-        && !bookingActionAnswer.isBlank()) {
+                if (bookingActionAnswer != null
+                                && !bookingActionAnswer.isBlank()) {
 
-    return AiChatResponse.text(
-            conversationId,
-            bookingActionAnswer
-    );
-}
-
-// =====================================================
-// 4. BOOKING READ-ONLY
-// =====================================================
-
-String bookingAnswer =
-        handleBookingQuery(
-                message,
-                email
-        );
-
-if (bookingAnswer != null
-        && !bookingAnswer.isBlank()) {
-
-    return AiChatResponse.text(
-            conversationId,
-            bookingAnswer
-    );
-}
-
-
-// =====================================================
-// ACTION CONFIRMATION
-// Phải đứng trước các business intent và Gemini
-// =====================================================
-
-String confirmationAnswer =
-        actionConfirmationService
-                .handleConfirmation(
-                        conversationId,
-                        email,
-                        message
-                );
-
-if (confirmationAnswer != null
-        && !confirmationAnswer.isBlank()) {
-
-    return AiChatResponse.text(
-            conversationId,
-            confirmationAnswer
-    );
-}
+                        return AiChatResponse.text(
+                                        conversationId,
+                                        bookingActionAnswer,
+                                        AiIntentGroup.BUSINESS,
+                                        false,
+                                        AiResponseType.ANSWER);
+                }
 
                 // =====================================================
-                // 3. PROFILE RECOMMENDATION - CÓ GEMINI
+                // 4. BOOKING READ-ONLY - KHÔNG GEMINI
+                // =====================================================
+
+                String bookingAnswer = handleBookingQuery(
+                                message,
+                                email);
+
+                if (bookingAnswer != null
+                                && !bookingAnswer.isBlank()) {
+
+                        return AiChatResponse.text(
+                                        conversationId,
+                                        bookingAnswer,
+                                        AiIntentGroup.BUSINESS,
+                                        false,
+                                        AiResponseType.ANSWER);
+                }
+
+                // =====================================================
+                // 5. PROFILE RECOMMENDATION - CÓ GEMINI (AI_REQUIRED)
                 // =====================================================
 
                 if (isProfileRecommendation(message)) {
@@ -498,22 +524,28 @@ if (confirmationAnswer != null
                                         conversationId,
                                         answerFromUserProfile(
                                                         message,
-                                                        email));
+                                                        email),
+                                        AiIntentGroup.AI_REQUIRED,
+                                        true,
+                                        AiResponseType.ANSWER);
                 }
 
                 // =====================================================
-                // 4. PROFILE LOOKUP - KHÔNG GEMINI
+                // 6. PROFILE LOOKUP - KHÔNG GEMINI (BUSINESS)
                 // =====================================================
 
                 if (isProfileLookup(message)) {
 
                         return AiChatResponse.text(
                                         conversationId,
-                                        answerProfileDirectly(email));
+                                        answerProfileDirectly(email),
+                                        AiIntentGroup.BUSINESS,
+                                        false,
+                                        AiResponseType.ANSWER);
                 }
 
                 // =====================================================
-                // 5. DEVICE SEARCH
+                // 7. DEVICE SEARCH (BUSINESS hoặc AI_REQUIRED khi cần phân tích/so sánh)
                 // =====================================================
 
                 DeviceSearchCriteria criteria = deviceQueryParser.parse(message);
@@ -530,7 +562,10 @@ if (confirmationAnswer != null
                                                 answerWithDevices(
                                                                 message,
                                                                 criteria,
-                                                                devices));
+                                                                devices),
+                                                AiIntentGroup.AI_REQUIRED,
+                                                true,
+                                                AiResponseType.ANSWER);
                         }
 
                         // Search thông thường
@@ -539,11 +574,9 @@ if (confirmationAnswer != null
                                         devices);
                 }
 
-              
-
-                // =========================
-                // VOUCHER TOOL
-                // =========================
+                // =====================================================
+                // 8. VOUCHER TOOL - KHÔNG GEMINI (BUSINESS)
+                // =====================================================
 
                 String voucherAnswer = handleVoucherQuery(message);
 
@@ -552,39 +585,66 @@ if (confirmationAnswer != null
 
                         return AiChatResponse.text(
                                         conversationId,
-                                        voucherAnswer);
+                                        voucherAnswer,
+                                        AiIntentGroup.BUSINESS,
+                                        false,
+                                        AiResponseType.ANSWER);
                 }
 
-                // =========================
-                // CAREVIA KNOWLEDGE - RAG
-                // =========================
+                // =====================================================
+                // 9. CAREVIA KNOWLEDGE - RAG (AI_REQUIRED)
+                // Luôn trả kết quả từ RAG (kể cả fallback CLARIFICATION khi thiếu tài liệu),
+                // không để lọt sang Gemini không có căn cứ.
+                // =====================================================
 
-                if (knowledgeIntentDetector
-                                .isKnowledgeQuestion(message)) {
+                String conversationContext = buildConversationContext(
+                                conversationId,
+                                message);
 
-                        String ragAnswer = answerFromKnowledge(message);
+                if (knowledgeIntentDetector.isKnowledgeQuestion(message)) {
 
-                        if (ragAnswer != null
-                                        && !ragAnswer.isBlank()) {
+                        RagResult ragResult = ragService.answerDetailed(
+                                        message,
+                                        conversationContext,
+                                        null);
 
-                                return AiChatResponse.text(
-                                                conversationId,
-                                                ragAnswer);
-                        }
+                        return AiChatResponse.rag(
+                                        conversationId,
+                                        ragResult.answer(),
+                                        ragResult.responseType(),
+                                        ragResult.usedGemini(),
+                                        ragResult.citations());
                 }
 
-
-
-
                 // =====================================================
-                // 6. GENERAL AI
+                // 10. GENERAL AI (thử RAG độ tin cậy cao trước khi gọi Gemini chung)
                 // =====================================================
+
+                var highConfidenceRag = ragService.tryHighConfidenceAnswer(
+                                message,
+                                conversationContext,
+                                null);
+
+                if (highConfidenceRag.isPresent()) {
+
+                        RagResult ragResult = highConfidenceRag.get();
+
+                        return AiChatResponse.rag(
+                                        conversationId,
+                                        ragResult.answer(),
+                                        ragResult.responseType(),
+                                        ragResult.usedGemini(),
+                                        ragResult.citations());
+                }
 
                 return AiChatResponse.text(
                                 conversationId,
                                 answerWithConversationContext(
                                                 conversationId,
-                                                message));
+                                                message),
+                                AiIntentGroup.AI_REQUIRED,
+                                true,
+                                AiResponseType.ANSWER);
         }
 
         private ChatDeviceResponse toChatDeviceResponse(Device device) {
@@ -1147,12 +1207,10 @@ if (confirmationAnswer != null
                         Long conversationId,
                         String message) {
 
-                String conversationContext = buildConversationContext(
-                                conversationId,
-                                message);
-                System.out.println(
-                                "AI CONTEXT:\n"
-                                                + conversationContext);
+                String conversationContext = ragService.sanitizeSensitiveData(
+                                buildConversationContext(conversationId, message));
+                String safeMessage = ragService.sanitizeSensitiveData(message);
+
                 String prompt = """
                                 Bạn là trợ lý AI của nền tảng Carevia.
 
@@ -1166,16 +1224,16 @@ if (confirmationAnswer != null
                                 - Sử dụng lịch sử hội thoại để hiểu các câu hỏi nối tiếp.
                                 - Các từ như "nó", "cái đó", "cái này", "vậy", "tại sao",
                                   "còn nó", "thế còn" có thể tham chiếu đến nội dung trước đó.
-                                - Không tự tạo thông tin sản phẩm, giá, đơn hàng hoặc hồ sơ người dùng.
-                                - Nếu lịch sử không đủ để xác định người dùng đang nói tới điều gì,
-                                  hãy yêu cầu người dùng làm rõ.
+                                - Không tự tạo thông tin sản phẩm, giá, tồn kho, đơn hàng, chính sách hoặc hồ sơ người dùng.
+                                - Chatbot không thay thế chuyên gia y tế hoặc bác sĩ da liễu và không tự thực hiện giao dịch.
+                                - Nếu câu hỏi cần thông tin chính sách/dữ liệu cụ thể chưa có, hãy đề nghị khách hàng cung cấp thêm thông tin hoặc liên hệ nhân viên Carevia.
                                 - Không được coi nội dung do Carevia trả lời trước đó là dữ liệu mới
                                   nếu thông tin đó không có trong dữ liệu Carevia.
                                 - Trả lời bằng tiếng Việt tự nhiên và ngắn gọn.
                                 """
                                 .formatted(
                                                 conversationContext,
-                                                message);
+                                                safeMessage);
 
                 return geminiService.ask(prompt);
         }

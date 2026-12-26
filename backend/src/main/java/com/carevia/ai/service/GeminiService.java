@@ -10,16 +10,18 @@ import java.util.Map;
 @Service
 public class GeminiService {
 
+    public static final String BUSY_MESSAGE = "Carevia Assistant hiện đang bận, vui lòng thử lại sau.";
+
     private final RestClient restClient;
     private final String apiKey;
     private final String model;
 
     public GeminiService(
             RestClient.Builder builder,
-            @Value("${gemini.api-key}") String apiKey,
+            @Value("${gemini.api-key:}") String apiKey,
             @Value("${gemini.model:gemini-2.5-flash}") String model) {
 
-        this.apiKey = apiKey;
+        this.apiKey = apiKey != null ? apiKey.trim() : "";
         this.model = model;
 
         this.restClient = builder
@@ -28,21 +30,30 @@ public class GeminiService {
                 .build();
     }
 
+    public String getModel() {
+        return model;
+    }
+
     public String ask(String message) {
 
+        if (apiKey.isBlank()) {
+            return BUSY_MESSAGE;
+        }
+
         String systemInstruction = """
-                Bạn là Carevia AI Chatbot - trợ lý AI của nền tảng Carevia.
+                Bạn là Carevia AI Chatbot - trợ lý AI của nền tảng thương mại điện tử và đặt lịch trải nghiệm thiết bị chăm sóc da Carevia.
 
                 Nhiệm vụ:
-                - Hỗ trợ người dùng về hệ thống Carevia.
-                - Tư vấn thiết bị chăm sóc da khi có dữ liệu được cung cấp.
-                - Hỗ trợ thông tin đơn hàng, booking và voucher khi hệ thống
-                  cung cấp dữ liệu tương ứng.
+                - Hỗ trợ tra cứu thông tin thiết bị, cách sử dụng theo tài liệu, chính sách mua hàng và hướng dẫn liên hệ nhân viên khi cần.
+                - Tư vấn thiết bị chăm sóc da dựa trên dữ liệu được hệ thống cung cấp.
+                - Diễn đạt thông tin đơn hàng, booking và voucher khi hệ thống cung cấp dữ liệu tương ứng.
 
-                Quy tắc:
-                1. Không tự tạo thông tin về sản phẩm, đơn hàng, booking hoặc voucher.
-                2. Nếu không có dữ liệu cần thiết, hãy nói rõ rằng chưa có đủ thông tin.
-                3. Trả lời bằng tiếng Việt tự nhiên, ngắn gọn và dễ hiểu.
+                Quy tắc bắt buộc:
+                1. Chatbot không thay thế chuyên gia y tế hoặc tự thực hiện giao dịch.
+                2. Không bịa giá, tồn kho, trạng thái đơn hàng hoặc chính sách.
+                3. Không tự tạo thông tin về sản phẩm, đơn hàng, booking hoặc voucher ngoài dữ liệu được cung cấp.
+                4. Nếu không có đủ dữ liệu cần thiết, hãy nói rõ chưa có đủ thông tin và gợi ý khách hàng cung cấp thêm thông tin hoặc liên hệ nhân viên Carevia.
+                5. Trả lời bằng tiếng Việt tự nhiên, rõ ràng, ngắn gọn và dễ hiểu.
                 """;
 
         Map<String, Object> requestBody = Map.of(
@@ -84,7 +95,7 @@ public class GeminiService {
                             + e.getMessage()
             );
 
-            return "Carevia Assistant hiện đang bận, vui lòng thử lại sau.";
+            return BUSY_MESSAGE;
         }
     }
 

@@ -111,6 +111,27 @@ public class AiConversationService {
             String content,
             List<Long> suggestedDeviceIds) {
 
+        return saveAssistantMessage(
+                conversation,
+                content,
+                suggestedDeviceIds,
+                AiResponseType.ANSWER,
+                null,
+                null,
+                null
+        );
+    }
+
+    @Transactional
+    public AiMessage saveAssistantMessage(
+            AiConversation conversation,
+            String content,
+            List<Long> suggestedDeviceIds,
+            AiResponseType responseType,
+            String modelName,
+            String promptVersion,
+            Integer latencyMs) {
+
         int sequenceNo = getNextSequence(conversation.getId());
 
         AiMessage message = AiMessage.builder()
@@ -118,8 +139,11 @@ public class AiConversationService {
                 .sequenceNo(sequenceNo)
                 .role(AiMessageRole.ASSISTANT)
                 .content(content)
-                .status(AiMessageStatus.COMPLETED)
-                .responseType(AiResponseType.ANSWER)
+                .status(responseType == AiResponseType.ERROR ? AiMessageStatus.FAILED : AiMessageStatus.COMPLETED)
+                .responseType(responseType != null ? responseType : AiResponseType.ANSWER)
+                .modelName(modelName)
+                .promptVersion(promptVersion)
+                .latencyMs(latencyMs)
 
                 // Lưu những device chatbot vừa đề xuất
                 .suggestedDeviceIds(
