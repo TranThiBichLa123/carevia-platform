@@ -347,7 +347,8 @@ export const cancelOrder = async (
     bankName?: string;
     bankAccountNumber?: string;
     bankAccountHolder?: string;
-  }
+  },
+  evidenceIds?: number[]
 ): Promise<{ success: boolean; order?: Order; message?: string }> => {
   try {
     const params = new URLSearchParams({ reason });
@@ -357,6 +358,9 @@ export const cancelOrder = async (
     }
     if (bankInfo?.bankAccountHolder?.trim()) {
       params.set("bankAccountHolder", bankInfo.bankAccountHolder.trim());
+    }
+    if (evidenceIds && evidenceIds.length > 0) {
+      evidenceIds.forEach((id) => params.append("evidenceIds", String(id)));
     }
     const res = await apiClient.put(`/orders/${orderId}/cancel?${params.toString()}`, null, {
       headers: authHeaders(),

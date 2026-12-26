@@ -50,6 +50,8 @@ import {
   cancelRefundRequest,
   isWithinReturnWindow,
   summarizeEvidences,
+  formatEvidenceSummaryText,
+  isVideoEvidence,
   RETURN_PROGRESS_CONFIG,
   type Refund,
   type RefundEvidence,
@@ -73,12 +75,15 @@ import {
   AlertCircle,
   CheckCircle2,
   ArrowLeftRight,
+  Video,
 } from "lucide-react";
 
 const statusConfig: Record<string, { label: string; color: string; icon: React.ReactNode }> = {
   pending_payment: { label: "Chờ thanh toán", color: "bg-yellow-100 text-yellow-800 border-yellow-200", icon: <Clock size={14} /> },
   paid: { label: "Đã thanh toán", color: "bg-green-100 text-green-800 border-green-200", icon: <CheckCircle size={14} /> },
   processing: { label: "Đang vận chuyển", color: "bg-blue-100 text-blue-800 border-blue-200", icon: <Package size={14} /> },
+  shipping: { label: "Đang giao hàng", color: "bg-blue-100 text-blue-800 border-blue-200", icon: <Package size={14} /> },
+  delivered: { label: "Đã giao hàng", color: "bg-emerald-100 text-emerald-800 border-emerald-200", icon: <CheckCircle size={14} /> },
   completed: { label: "Hoàn thành", color: "bg-emerald-100 text-emerald-800 border-emerald-200", icon: <CheckCircle size={14} /> },
   cancelled: { label: "Đã hủy", color: "bg-red-100 text-red-800 border-red-200", icon: <XCircle size={14} /> },
   failed: { label: "Thất bại", color: "bg-red-100 text-red-800 border-red-200", icon: <XCircle size={14} /> },
@@ -147,6 +152,7 @@ const OrdersTab = () => {
   const [cancelOrderTarget, setCancelOrderTarget] = useState<Order | null>(null);
   const [cancelReason, setCancelReason] = useState(CANCEL_REASONS[0]);
   const [cancelCustomReason, setCancelCustomReason] = useState("");
+  const [cancelEvidences, setCancelEvidences] = useState<RefundEvidence[]>([]);
   const [cancelBankName, setCancelBankName] = useState("");
   const [cancelBankAccountNumber, setCancelBankAccountNumber] = useState("");
   const [cancelBankAccountHolder, setCancelBankAccountHolder] = useState("");
@@ -299,6 +305,7 @@ const OrdersTab = () => {
     setCancelOrderTarget(order);
     setCancelReason(CANCEL_REASONS[0]);
     setCancelCustomReason("");
+    setCancelEvidences([]);
     setCancelBankName("");
     setCancelBankAccountNumber("");
     setCancelBankAccountHolder("");
@@ -321,6 +328,10 @@ const OrdersTab = () => {
       cancelReason === "Lý do khác" ? cancelCustomReason.trim() || "Lý do khác" : cancelReason;
     setCancellingOrder(true);
     try {
+      const evidenceIds =
+        cancelOrderTarget.status === "PAID" && cancelEvidences.length > 0
+          ? cancelEvidences.map((ev) => ev.id)
+          : undefined;
       const res = await cancelOrder(
         String(cancelOrderTarget.id),
         finalReason,
@@ -331,7 +342,8 @@ const OrdersTab = () => {
               bankAccountNumber: cancelBankAccountNumber.trim(),
               bankAccountHolder: cancelBankAccountHolder.trim(),
             }
-          : undefined
+          : undefined,
+        evidenceIds
       );
       if (res.success) {
         const wasPaid = cancelOrderTarget.status === "PAID";
@@ -341,6 +353,7 @@ const OrdersTab = () => {
             : "Đã hủy đơn hàng thành công."
         );
         setCancelOrderTarget(null);
+        setCancelEvidences([]);
         await Promise.all([fetchOrders(), fetchRefunds()]);
       } else {
         toast.error(res.message || "Không thể hủy đơn hàng.");
@@ -458,14 +471,25 @@ const OrdersTab = () => {
               ) : (
                 refunds.map((refund) => {
                   const cfg = REFUND_STATUS_CONFIG[refund.status] || REFUND_STATUS_CONFIG.REQUESTED;
+                  const canSupplement =
+                    refund.status === "REQUESTED" || refund.returnProgress === "NEED_MORE_INFO";
+                  const missingBankInfo =
+                    refund.paymentMethod?.toUpperCase() !== "PAYPAL" &&
+                    !refund.bankAccountNumber &&
+                    (refund.status === "REQUESTED" ||
+                      refund.status === "APPROVED" ||
+                      refund.status === "FAILED");
+                  const evidenceList = refund.evidences || [];
+                  const imageEvs = evidenceList.filter((ev) => !isVideoEvidence(ev));
+                  const videoEvs = evidenceList.filter((ev) => isVideoEvidence(ev));
                   return (
                     <Card key={refund.id} className="overflow-hidden border border-gray-200 hover:shadow-md transition-all rounded-xl">
                       <CardContent className="p-4 flex flex-col sm:flex-row sm:items-center gap-4">
                         <div className="shrink-0 p-2 bg-slate-100 rounded-lg self-start sm:self-center">
                           <ArrowLeftRight className="w-5 h-5 text-slate-500" />
                         </div>
-                        <div className="flex-1 min-w-0">
-                          <div className="flex flex-wrap items-center gap-2 mb-1">
+                        <div className="flex-1 min-w-0 space-y-1.5">
+                          <div className="flex flex-wrap items-center gap-2">
                             <span className="text-xs font-medium text-slate-500">{REFUND_TYPE_LABEL[refund.refundType] || refund.refundType}</span>
                             <Badge className={`text-xs border ${cfg.color} flex items-center gap-1`}>{cfg.icon} {cfg.label}</Badge>
                             {refund.returnProgress && RETURN_PROGRESS_CONFIG[refund.returnProgress] && (
@@ -473,21 +497,86 @@ const OrdersTab = () => {
                                 {RETURN_PROGRESS_CONFIG[refund.returnProgress].label}
                               </Badge>
                             )}
+                            {missingBankInfo && (
+                              <Badge className="text-[11px] bg-amber-50 text-amber-700 border border-amber-200">
+                                Chưa cung cấp TK ngân hàng
+                              </Badge>
+                            )}
                           </div>
                           <p className="font-semibold text-gray-800 text-sm">
                             {refund.orderCode || refund.bookingCode}
                             {refund.itemSummary && <span className="font-normal text-slate-500"> · {refund.itemSummary}</span>}
                           </p>
-                          <p className="text-xs text-slate-600 mt-1">
+                          <p className="text-xs text-slate-600">
                             Số tiền hoàn: <span className="font-semibold text-primary"><PriceFormatter amount={refund.amount || 0} /></span>
                           </p>
                           {refund.reasonDetail && (
-                            <p className={`text-xs mt-1 ${refund.status === "FAILED" ? "text-red-600 font-medium" : "text-slate-500"}`}>
+                            <p className={`text-xs ${refund.status === "FAILED" ? "text-red-600 font-medium" : "text-slate-500"}`}>
                               {refund.status === "FAILED" ? "Lý do từ chối: " : "Lý do: "}
                               {refund.reasonDetail}
                             </p>
                           )}
-                          <p className="text-xs text-slate-400 mt-1">
+                          {refund.reviewInstruction && (
+                            <div
+                              className={`p-2.5 rounded-lg border text-xs flex gap-2 ${
+                                refund.returnProgress === "NEED_MORE_INFO"
+                                  ? "bg-orange-50 border-orange-200 text-orange-900"
+                                  : "bg-sky-50 border-sky-200 text-sky-900"
+                              }`}
+                            >
+                              <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                              <div>
+                                <p className="font-semibold text-[10px] uppercase tracking-wide">
+                                  {refund.returnProgress === "NEED_MORE_INFO"
+                                    ? "Yêu cầu bổ sung minh chứng từ người xét duyệt"
+                                    : "Hướng dẫn xử lý"}
+                                </p>
+                                <p className="mt-0.5">{refund.reviewInstruction}</p>
+                              </div>
+                            </div>
+                          )}
+                          {evidenceList.length > 0 ? (
+                            <button
+                              type="button"
+                              onClick={() => setDetailRefundId(refund.id)}
+                              className="flex flex-wrap items-center gap-2 pt-0.5 text-left group"
+                            >
+                              <div className="flex items-center gap-1.5">
+                                {imageEvs.slice(0, 4).map((ev) => (
+                                  <span
+                                    key={ev.id}
+                                    className="w-9 h-9 rounded-md overflow-hidden border border-slate-200 bg-slate-50 block shrink-0 group-hover:border-primary/50 transition-colors"
+                                  >
+                                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                                    <img
+                                      src={ev.url}
+                                      alt={ev.fileName || "Ảnh minh chứng"}
+                                      className="w-full h-full object-cover"
+                                    />
+                                  </span>
+                                ))}
+                                {imageEvs.length > 4 && (
+                                  <span className="w-9 h-9 rounded-md border border-slate-200 bg-slate-100 text-[10px] font-semibold text-slate-600 flex items-center justify-center shrink-0">
+                                    +{imageEvs.length - 4}
+                                  </span>
+                                )}
+                                {videoEvs.length > 0 && (
+                                  <span className="inline-flex items-center gap-1 h-9 px-2 rounded-md border border-slate-200 bg-slate-900 text-white text-[10px] font-medium shrink-0">
+                                    <Video className="w-3 h-3" />
+                                    {videoEvs.length} video
+                                  </span>
+                                )}
+                              </div>
+                              <span className="text-[11px] text-slate-500 group-hover:text-primary transition-colors">
+                                Minh chứng: {formatEvidenceSummaryText(evidenceList)}
+                              </span>
+                            </button>
+                          ) : canSupplement ? (
+                            <p className="text-[11px] text-amber-700">
+                              Chưa có tệp minh chứng đính kèm — bấm &ldquo;{refund.returnProgress === "NEED_MORE_INFO" ? "Bổ sung minh chứng" : "Chi tiết & Bổ sung minh chứng"}&rdquo; để tải ảnh/video.
+                            </p>
+                          ) : null}
+                          <p className="text-xs text-slate-400">
                             Gửi lúc: {new Date(refund.requestedAt).toLocaleDateString("vi-VN", { day: "2-digit", month: "2-digit", year: "numeric" })}
                             {refund.processedAt && (
                               <> · Xử lý: {new Date(refund.processedAt).toLocaleDateString("vi-VN", { day: "2-digit", month: "2-digit", year: "numeric" })}</>
@@ -499,10 +588,18 @@ const OrdersTab = () => {
                             size="sm"
                             variant="outline"
                             onClick={() => setDetailRefundId(refund.id)}
-                            className="text-primary border-primary/30 hover:bg-primary/5 rounded-lg text-xs"
+                            className={`rounded-lg text-xs ${
+                              refund.returnProgress === "NEED_MORE_INFO"
+                                ? "text-orange-700 border-orange-300 bg-orange-50 hover:bg-orange-100"
+                                : "text-primary border-primary/30 hover:bg-primary/5"
+                            }`}
                           >
                             <Eye size={13} className="mr-1" />
-                            {refund.returnProgress === "NEED_MORE_INFO" ? "Bổ sung minh chứng" : "Theo dõi tiến trình"}
+                            {refund.returnProgress === "NEED_MORE_INFO"
+                              ? "Bổ sung minh chứng"
+                              : refund.status === "REQUESTED"
+                              ? "Chi tiết & Bổ sung minh chứng"
+                              : "Theo dõi tiến trình"}
                           </Button>
                           {refund.status === "REQUESTED" && refund.refundType === "ORDER_RETURN" && (
                             <Button
@@ -548,7 +645,7 @@ const OrdersTab = () => {
                       <li>Chỉ áp dụng cho đơn hàng đã hoàn thành trong vòng 7 ngày kể từ ngày nhận hàng</li>
                       <li>Sản phẩm còn nguyên vẹn, đầy đủ phụ kiện</li>
                       <li>Bắt buộc cung cấp tối thiểu <strong>3 hình ảnh</strong> và <strong>1 video</strong> về sản phẩm (tối đa 5 ảnh & 1 video ≤ 50MB)</li>
-                      <li>Sau khi Brand Staff duyệt & kiểm tra hàng trả đạt yêu cầu, Admin sẽ hoàn tiền về <strong>ví/tài khoản ZaloPay đã thanh toán</strong></li>
+                      <li>Sau khi Brand Staff duyệt & kiểm tra hàng trả đạt yêu cầu, đơn PayPal được hoàn tự động về ví PayPal gốc, đơn ZaloPay được Admin chuyển khoản hoàn tiền về tài khoản ngân hàng bạn cung cấp</li>
                     </ul>
                   </div>
                 </CardContent>
@@ -562,20 +659,33 @@ const OrdersTab = () => {
               ) : (
                 <div className="space-y-3">
                   {completedOrders.map((order) => {
-                    const hasActiveReturn = refunds.some(
+                    const activeOrderReturn = refunds.find(
                       (r) => r.orderId === order.id && r.refundType === "ORDER_RETURN" && r.status !== "FAILED" && r.status !== "CANCELLED"
                     );
                     return (
                       <Card key={order.id} className="border-gray-200 rounded-xl">
-                        <CardContent className="p-4 flex items-center justify-between gap-4">
+                        <CardContent className="p-4 flex flex-wrap items-center justify-between gap-4">
                           <div>
                             <p className="font-semibold text-gray-800">{order.orderCode}</p>
                             <p className="text-sm text-gray-500">
                               {order.items?.length || 0} sản phẩm · <PriceFormatter amount={order.totalAmount || 0} />
                             </p>
                           </div>
-                          {hasActiveReturn ? (
-                            <Badge className="bg-amber-100 text-amber-700 border-amber-200 border">Đã gửi yêu cầu</Badge>
+                          {activeOrderReturn ? (
+                            <div className="flex flex-wrap items-center gap-2">
+                              <Badge className="bg-amber-100 text-amber-700 border-amber-200 border">Đã gửi yêu cầu</Badge>
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={() => setDetailRefundId(activeOrderReturn.id)}
+                                className="shrink-0 text-xs text-primary border-primary/30 hover:bg-primary/5"
+                              >
+                                <Eye size={13} className="mr-1" />
+                                {activeOrderReturn.returnProgress === "NEED_MORE_INFO"
+                                  ? "Bổ sung minh chứng"
+                                  : "Chi tiết / Minh chứng"}
+                              </Button>
+                            </div>
                           ) : (
                             <Button size="sm" variant="outline" onClick={() => openReturnDialog(order)} className="shrink-0">
                               Yêu cầu trả hàng
@@ -626,8 +736,13 @@ const OrdersTab = () => {
                     r.status !== "FAILED" &&
                     r.status !== "CANCELLED"
                 );
+                const cancelRefund =
+                  order.status?.toUpperCase() === "CANCELLED"
+                    ? refunds.find((r) => r.orderId === order.id && r.refundType === "ORDER_CANCEL")
+                    : undefined;
                 const canRequestReturn =
-                  order.status?.toUpperCase() === "COMPLETED" &&
+                  (order.status?.toUpperCase() === "COMPLETED" ||
+                    order.status?.toUpperCase() === "DELIVERED") &&
                   isWithinReturnWindow(order);
                 const refundCfg = order.refundStatus ? REFUND_STATUS_CONFIG[order.refundStatus] : null;
                 return (
@@ -764,28 +879,51 @@ const OrdersTab = () => {
                             {order.status === "PAID" ? "Hủy đơn & Hoàn tiền" : "Hủy đơn"}
                           </Button>
                         )}
-                        {canRequestReturn && (
-                          activeReturn ? (
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              className="border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100 rounded-lg text-xs"
-                              onClick={() => setDetailRefundId(activeReturn.id)}
-                            >
-                              <ArrowLeftRight size={13} className="mr-1" />
-                              Xem tiến trình đổi trả
-                            </Button>
-                          ) : (
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              className="border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100 rounded-lg text-xs"
-                              onClick={() => openReturnDialog(order)}
-                            >
-                              <ArrowLeftRight size={13} className="mr-1" />
-                              Yêu cầu trả hàng / hoàn tiền
-                            </Button>
-                          )
+                        {activeReturn ? (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className={`rounded-lg text-xs ${
+                              activeReturn.returnProgress === "NEED_MORE_INFO"
+                                ? "border-orange-300 bg-orange-50 text-orange-700 hover:bg-orange-100"
+                                : "border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100"
+                            }`}
+                            onClick={() => setDetailRefundId(activeReturn.id)}
+                          >
+                            <ArrowLeftRight size={13} className="mr-1" />
+                            {activeReturn.returnProgress === "NEED_MORE_INFO"
+                              ? "Bổ sung minh chứng"
+                              : "Xem tiến trình đổi trả"}
+                          </Button>
+                        ) : canRequestReturn ? (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100 rounded-lg text-xs"
+                            onClick={() => openReturnDialog(order)}
+                          >
+                            <ArrowLeftRight size={13} className="mr-1" />
+                            Yêu cầu trả hàng / hoàn tiền
+                          </Button>
+                        ) : null}
+                        {cancelRefund && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className={`rounded-lg text-xs ${
+                              cancelRefund.returnProgress === "NEED_MORE_INFO"
+                                ? "border-orange-300 bg-orange-50 text-orange-700 hover:bg-orange-100"
+                                : "border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100"
+                            }`}
+                            onClick={() => setDetailRefundId(cancelRefund.id)}
+                          >
+                            <ArrowLeftRight size={13} className="mr-1" />
+                            {cancelRefund.returnProgress === "NEED_MORE_INFO"
+                              ? "Bổ sung minh chứng"
+                              : cancelRefund.status === "REQUESTED"
+                              ? "Chi tiết hoàn tiền & Minh chứng"
+                              : "Xem tiến trình hoàn tiền"}
+                          </Button>
                         )}
                         <Link href={`/client/user/orders/${orderId}`} prefetch={false}>
                           <Button size="sm" variant="none" className="text-primary rounded-lg text-xs">
@@ -816,10 +954,13 @@ const OrdersTab = () => {
           <Dialog
             open={!!cancelOrderTarget}
             onOpenChange={(open) => {
-              if (!open && !cancellingOrder) setCancelOrderTarget(null);
+              if (!open && !cancellingOrder) {
+                setCancelOrderTarget(null);
+                setCancelEvidences([]);
+              }
             }}
           >
-            <DialogContent className="max-w-md font-vietnam">
+            <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto font-vietnam">
               <DialogHeader>
                 <DialogTitle>
                   {cancelOrderTarget?.status === "PAID"
@@ -893,11 +1034,26 @@ const OrdersTab = () => {
                     maxLength={500}
                   />
                 )}
+                {cancelOrderTarget?.status === "PAID" && (
+                  <div className="pt-2 border-t border-slate-100 space-y-2">
+                    <RefundEvidenceUploader
+                      evidences={cancelEvidences}
+                      onChange={setCancelEvidences}
+                      disabled={cancellingOrder}
+                    />
+                    <p className="text-[11px] text-slate-500">
+                      Không bắt buộc khi hủy đơn đã thanh toán — bạn có thể đính kèm ảnh/video ngay tại đây hoặc bổ sung sau trong Chi tiết hoàn tiền.
+                    </p>
+                  </div>
+                )}
               </div>
               <DialogFooter>
                 <Button
                   variant="outline"
-                  onClick={() => setCancelOrderTarget(null)}
+                  onClick={() => {
+                    setCancelOrderTarget(null);
+                    setCancelEvidences([]);
+                  }}
                   disabled={cancellingOrder}
                 >
                   Đóng
@@ -966,7 +1122,14 @@ const OrdersTab = () => {
       )}
 
       {/* Return Dialog (shared across all tabs) */}
-      <Dialog open={returnDialogOpen} onOpenChange={setReturnDialogOpen}>
+      <Dialog
+        open={returnDialogOpen}
+        onOpenChange={(open) => {
+          if (!open && submitting) return;
+          setReturnDialogOpen(open);
+          if (!open) setDraftEvidences([]);
+        }}
+      >
         <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto font-vietnam">
           <DialogHeader><DialogTitle>Yêu cầu trả hàng & hoàn tiền</DialogTitle></DialogHeader>
           <div className="space-y-4 py-2">
@@ -988,7 +1151,7 @@ const OrdersTab = () => {
                 <li>Gửi yêu cầu kèm tối thiểu <strong>3 ảnh & 1 video</strong> về sản phẩm (≤ 50MB)</li>
                 <li>Brand Staff duyệt minh chứng & gửi hướng dẫn trả hàng</li>
                 <li>Bạn gửi hàng về theo hướng dẫn → Staff nhận & kiểm tra</li>
-                <li>Platform Admin hoàn tiền về <strong>ví/tài khoản ZaloPay đã thanh toán</strong></li>
+                <li>Platform Admin hoàn tiền tự động về ví PayPal gốc (đơn PayPal) hoặc chuyển khoản về tài khoản ngân hàng bạn cung cấp (đơn ZaloPay)</li>
               </ol>
             </div>
 
