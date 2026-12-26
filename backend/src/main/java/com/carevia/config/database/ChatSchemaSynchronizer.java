@@ -1,10 +1,10 @@
 package com.carevia.config.database;
 
-import com.carevia.core.domain.chat.AttachmentType;
-import com.carevia.core.domain.chat.ChatMessage;
-import com.carevia.core.domain.chat.ConversationStatus;
-import com.carevia.core.domain.chat.MessageSender;
-import com.carevia.core.domain.chat.MessageStatus;
+import com.carevia.chat.entity.AttachmentType;
+import com.carevia.chat.entity.ChatMessage;
+import com.carevia.chat.entity.ConversationStatus;
+import com.carevia.chat.entity.MessageSender;
+import com.carevia.chat.entity.MessageStatus;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;

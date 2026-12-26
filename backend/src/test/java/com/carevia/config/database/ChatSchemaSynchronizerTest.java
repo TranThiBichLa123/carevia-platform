@@ -1,6 +1,6 @@
 package com.carevia.config.database;
 
-import com.carevia.core.domain.chat.ChatMessage;
+import com.carevia.chat.entity.ChatMessage;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;

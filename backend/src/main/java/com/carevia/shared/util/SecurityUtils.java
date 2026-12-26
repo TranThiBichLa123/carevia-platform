@@ -17,7 +17,7 @@ import org.springframework.security.oauth2.core.ClaimAccessor;
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
 import org.springframework.security.oauth2.jwt.*;
 import org.springframework.stereotype.Service;
-import com.carevia.shared.dto.response.auth.ResLoginDTO;
+import com.carevia.auth.dto.ResLoginDTO;
 
 /**
  * Utility class for Spring Security.

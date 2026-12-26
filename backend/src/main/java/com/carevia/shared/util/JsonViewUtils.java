@@ -5,7 +5,7 @@ import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import org.springframework.http.HttpStatus;
 import com.carevia.shared.dto.ApiResponse;
-import com.carevia.shared.dto.response.account.AccountProfileResponse;
+import com.carevia.user.dto.AccountProfileResponse;
 import com.carevia.shared.view.Views;
 
 import java.time.Instant;

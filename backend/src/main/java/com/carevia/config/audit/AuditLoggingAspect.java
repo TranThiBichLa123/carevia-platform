@@ -1,9 +1,9 @@
 package com.carevia.config.audit;
 
-import com.carevia.core.domain.Account;
-import com.carevia.core.domain.AuditLog;
-import com.carevia.core.repository.AccountRepository;
-import com.carevia.core.repository.AuditLogRepository;
+import com.carevia.user.entity.Account;
+import com.carevia.audit.entity.AuditLog;
+import com.carevia.user.repository.AccountRepository;
+import com.carevia.audit.repository.AuditLogRepository;
 import com.carevia.shared.annotation.Audit;
 import com.carevia.shared.util.SecurityUtils;
 import com.fasterxml.jackson.core.JsonProcessingException;
